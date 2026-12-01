@@ -13,9 +13,23 @@ struct FoundryApp: App {
     @State private var workspaceLibrary = WorkspacePresetLibrary()
 
     init() {
+        Self.raiseFileDescriptorLimit()
         if ProcessInfo.processInfo.environment["XCODE_RUNNING_FOR_PREVIEWS"] != "1" {
             _ = PartPackageCatalog.shared
         }
+    }
+
+    /// launchd starts a GUI app with a soft limit of 256 descriptors. A site that vendors a PHP
+    /// library tree needs more than that to write one preview generation, and running out surfaces
+    /// as a bare `NSCocoaErrorDomain` 512 on whichever file happened to be next. The hard limit is
+    /// unlimited, so asking for more is enough.
+    private static func raiseFileDescriptorLimit() {
+        var limit = rlimit()
+        guard getrlimit(RLIMIT_NOFILE, &limit) == 0 else { return }
+        let target: rlim_t = 10_240
+        guard limit.rlim_cur < target else { return }
+        limit.rlim_cur = min(limit.rlim_max, target)
+        setrlimit(RLIMIT_NOFILE, &limit)
     }
 
     var body: some Scene {
