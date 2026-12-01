@@ -4,17 +4,109 @@ import Testing
 
 struct PHPPreviewRuntimeTests {
     @Test
-    func missingBundledRuntimeReportsItsExpectedLocation() {
+    func missingBundledRuntimeReportsItsExpectedLocation() throws {
         let bundleURL = URL(fileURLWithPath: "/tmp/FoundryMissingRuntime.app", isDirectory: true)
+        let support = try emptySupportDirectory()
+        defer { try? FileManager.default.removeItem(at: support) }
 
         do {
-            _ = try PHPPreviewRuntime.bundled(bundleURL: bundleURL)
+            _ = try PHPPreviewRuntime.bundled(bundleURL: bundleURL, environment: [:], supportURL: support)
             Issue.record("Expected the missing runtime to throw.")
         } catch let PHPPreviewRuntimeError.unavailable(url) {
             #expect(url.path.hasSuffix("Contents/Resources/php-cgi"))
         } catch {
             Issue.record("Unexpected error: \(error)")
         }
+    }
+
+    @Test
+    func environmentOverrideWins() throws {
+        let directory = try emptySupportDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let bundleURL = try fakeBundle(in: directory)
+        let support = directory.appending(path: "Support", directoryHint: .isDirectory)
+        _ = try executable(named: "php-cgi", in: support)
+        let override = try executable(named: "other-php-cgi", in: directory)
+
+        let runtime = try PHPPreviewRuntime.bundled(
+            bundleURL: bundleURL,
+            environment: ["FOUNDRY_PHP_CGI": override.path],
+            supportURL: support
+        )
+
+        #expect(runtime.executableURL == override)
+    }
+
+    @Test
+    func supportFolderRuntimeReplacesTheBundledOne() throws {
+        let directory = try emptySupportDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let bundleURL = try fakeBundle(in: directory)
+        let support = directory.appending(path: "Support", directoryHint: .isDirectory)
+        let override = try executable(named: "php-cgi", in: support)
+
+        let runtime = try PHPPreviewRuntime.bundled(bundleURL: bundleURL, environment: [:], supportURL: support)
+
+        #expect(runtime.executableURL == override)
+    }
+
+    @Test
+    func aSupportFolderFileThatCannotRunIsIgnored() throws {
+        let directory = try emptySupportDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let bundleURL = try fakeBundle(in: directory)
+        let support = directory.appending(path: "Support", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: support, withIntermediateDirectories: true)
+        try Data("not a runtime".utf8).write(to: support.appending(path: "php-cgi"))
+
+        let runtime = try PHPPreviewRuntime.bundled(bundleURL: bundleURL, environment: [:], supportURL: support)
+
+        #expect(runtime.executableURL.path.hasPrefix(bundleURL.path))
+    }
+
+    @Test
+    func anUnusableEnvironmentOverrideIsReported() throws {
+        let directory = try emptySupportDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let bundleURL = try fakeBundle(in: directory)
+
+        do {
+            _ = try PHPPreviewRuntime.bundled(
+                bundleURL: bundleURL,
+                environment: ["FOUNDRY_PHP_CGI": "/nowhere/php-cgi"],
+                supportURL: directory
+            )
+            Issue.record("Expected an explicit but unusable override to throw.")
+        } catch let PHPPreviewRuntimeError.invalidOverride(url) {
+            #expect(url.path == "/nowhere/php-cgi")
+        } catch {
+            Issue.record("Unexpected error: \(error)")
+        }
+    }
+
+    private func emptySupportDirectory() throws -> URL {
+        let url = FileManager.default.temporaryDirectory
+            .appending(path: "FoundryPHPTests-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        return url
+    }
+
+    private func fakeBundle(in directory: URL) throws -> URL {
+        let bundleURL = directory.appending(path: "Foundry.app", directoryHint: .isDirectory)
+        _ = try executable(named: "Contents/Resources/php-cgi", in: bundleURL)
+        return bundleURL
+    }
+
+    @discardableResult
+    private func executable(named name: String, in directory: URL) throws -> URL {
+        let url = directory.appending(path: name)
+        try FileManager.default.createDirectory(
+            at: url.deletingLastPathComponent(),
+            withIntermediateDirectories: true
+        )
+        try Data("#!/bin/sh\n".utf8).write(to: url)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path)
+        return url
     }
 
     @Test
