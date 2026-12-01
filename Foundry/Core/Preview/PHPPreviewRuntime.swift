@@ -31,6 +31,7 @@ nonisolated struct PHPPreviewCGIResponse: Equatable, Sendable {
 
 nonisolated enum PHPPreviewRuntimeError: Error, LocalizedError {
     case unavailable(URL)
+    case invalidOverride(URL)
     case launchFailed(String)
     case executionFailed(Int32, String)
     case invalidResponse
@@ -39,8 +40,10 @@ nonisolated enum PHPPreviewRuntimeError: Error, LocalizedError {
         switch self {
         case .unavailable(let url):
             "Foundry's bundled PHP runtime is unavailable at \(url.path)."
+        case .invalidOverride(let url):
+            "The PHP runtime chosen at \(url.path) is not executable. Remove it, or unset FOUNDRY_PHP_CGI, to fall back to the bundled one."
         case .launchFailed(let message):
-            "The bundled PHP runtime could not be launched: \(message)"
+            "The PHP runtime could not be launched: \(message)"
         case .executionFailed(let status, let diagnostics):
             "PHP exited with status \(status). \(diagnostics)"
         case .invalidResponse:
@@ -52,7 +55,46 @@ nonisolated enum PHPPreviewRuntimeError: Error, LocalizedError {
 nonisolated struct PHPPreviewRuntime: Sendable {
     let executableURL: URL
 
-    static func bundled(bundleURL: URL = Bundle.main.bundleURL) throws -> PHPPreviewRuntime {
+    /// Name of the environment variable that points at a PHP runtime to use instead of the
+    /// bundled one. Apps launched from the Finder never see a shell's environment, so the file
+    /// below is the practical route; the variable is there for tests and `xcodebuild` runs.
+    static let overrideEnvironmentKey = "FOUNDRY_PHP_CGI"
+
+    /// A `php-cgi` dropped into the app's own Application Support folder
+    /// (`~/Library/Application Support/Foundry`) replaces the bundled runtime.
+    static let overrideFileName = "php-cgi"
+
+    /// The runtime Foundry runs PHP with: the `FOUNDRY_PHP_CGI` path if it is set, else a
+    /// `php-cgi` in the support folder if there is an executable one, else the bundled build.
+    ///
+    /// The bundled build carries a deliberately small extension set — no openssl, curl or
+    /// mbstring — so anything that has to reach the network (Google APIs, OAuth, mail) cannot run
+    /// on it. Pointing Foundry at a full PHP here keeps the bundle untouched and survives app
+    /// updates, and an explicit override that does not work is reported rather than silently
+    /// ignored, since it was asked for.
+    static func bundled(
+        bundleURL: URL = Bundle.main.bundleURL,
+        environment: [String: String] = ProcessInfo.processInfo.environment,
+        supportURL: URL? = nil
+    ) throws -> PHPPreviewRuntime {
+        let environmentPath = environment[overrideEnvironmentKey]?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if !environmentPath.isEmpty {
+            let override = URL(fileURLWithPath: environmentPath)
+            guard FileManager.default.isExecutableFile(atPath: override.path) else {
+                throw PHPPreviewRuntimeError.invalidOverride(override)
+            }
+            return PHPPreviewRuntime(executableURL: override)
+        }
+
+        let supportDirectory = supportURL ?? (try? FoundryLibraryLocation.supportURL())
+        if let supportDirectory {
+            let override = supportDirectory.appending(path: overrideFileName)
+            if FileManager.default.isExecutableFile(atPath: override.path) {
+                return PHPPreviewRuntime(executableURL: override)
+            }
+        }
+
         let executableURL = bundleURL.appending(path: "Contents/Resources/php-cgi")
         guard FileManager.default.isExecutableFile(atPath: executableURL.path) else {
             throw PHPPreviewRuntimeError.unavailable(executableURL)

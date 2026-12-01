@@ -22,16 +22,23 @@ nonisolated enum FoundryLibraryLocation {
         if let customPath {
             url = URL(filePath: customPath, directoryHint: .isDirectory)
         } else {
-            let applicationSupport = try fileManager.url(
-                for: .applicationSupportDirectory,
-                in: .userDomainMask,
-                appropriateFor: nil,
-                create: true
-            )
-            url = applicationSupport.appending(path: "Foundry", directoryHint: .isDirectory)
+            url = try supportURL(fileManager: fileManager)
         }
         try fileManager.createDirectory(at: url, withIntermediateDirectories: true)
         return url
+    }
+
+    /// The app's folder in Application Support: where the library lives unless the user pointed it
+    /// elsewhere, and where files that belong to this Mac rather than to the library go — a custom
+    /// PHP runtime among them, which must not follow a library moved to a synced folder.
+    static func supportURL(fileManager: FileManager = .default) throws -> URL {
+        try fileManager.url(
+            for: .applicationSupportDirectory,
+            in: .userDomainMask,
+            appropriateFor: nil,
+            create: true
+        )
+        .appending(path: "Foundry", directoryHint: .isDirectory)
     }
 
     static func directoryURL(named name: String, fileManager: FileManager = .default) throws -> URL {
