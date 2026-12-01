@@ -312,6 +312,30 @@ nonisolated enum PartPackageAdapter {
             .sorted { $0.value < $1.value }
     }
 
+    /// A select option titled exactly `---` is a menu separator. It keeps a `value`
+    /// so manifests stay uniform, but it never becomes a choice: it cannot be
+    /// selected, emitted or used as a default, and segmented presentation omits it
+    /// because it is not a segment. Adjacent separators collapse, and a leading one
+    /// is dropped because a popup menu cannot display it.
+    static func choices(from options: [PartPackageOption]) -> [PartPropertyChoice] {
+        var choices: [PartPropertyChoice] = []
+        var wantsSeparator = false
+        for option in options {
+            if option.title.trimmingCharacters(in: .whitespacesAndNewlines) == "---" {
+                wantsSeparator = !choices.isEmpty
+                continue
+            }
+            choices.append(PartPropertyChoice(
+                value: option.value,
+                label: option.title,
+                systemImage: option.systemImage,
+                separatorBefore: wantsSeparator
+            ))
+            wantsSeparator = false
+        }
+        return choices
+    }
+
     static func imageAltKey(for propertyID: String) -> PartProperty.Key {
         .init(rawValue: "__foundry_image_alt_\(propertyID)")
     }
@@ -410,7 +434,7 @@ nonisolated enum PartPackageAdapter {
         case .fontStyle: .fontStyle(font: control.font)
         case .icon: .icon
         case .select:
-            .choice((control.options ?? []).map { .init(value: $0.value, label: $0.title, systemImage: $0.systemImage) })
+            .choice(Self.choices(from: control.options ?? []))
         case .space: .space(axis: control.axis == "x" ? "x" : "y")
         case .link: .link(absoluteURL: control.absoluteURL ?? false)
         case .toggle: .toggle
