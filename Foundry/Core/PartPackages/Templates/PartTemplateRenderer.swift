@@ -176,8 +176,13 @@ nonisolated enum PartTemplateRenderer {
     private static let outputEncodingFilters: Set<String> = [
         "escapeHTML", "escapeHTMLAttribute", "encodeURL", "encodeURIComponent", "encodeJSON"
     ]
-    private static let conditionBoundaryExpression = try! NSRegularExpression(pattern: #"\{\{\s*(if\s+([^{}]+?)|endif)\s*\}\}"#)
-    private static let conditionBranchExpression = try! NSRegularExpression(pattern: #"\{\{\s*(elseif\s+([^{}]+?)|else)\s*\}\}"#)
+    /// One condition pass reads every control tag in template order:
+    /// group 1 is the whole keyword (or `if`/`elseif` plus its condition),
+    /// groups 2 and 3 carry the conditions themselves.
+    private static let conditionControlExpression = try! NSRegularExpression(
+        pattern: #"\{\{\s*(if\s+([^{}]+?)|elseif\s+([^{}]+?)|else|endif)\s*\}\}"#
+    )
+    private static let conditionKeywords: Set<String> = ["if", "elseif", "else", "endif"]
     private static let keyedTextExpression = try! NSRegularExpression(pattern: #"\{\{\s*__foundry_text\s+key=\"([^\"]+)\"\s+default=\"([^\"]*)\"(?:\s+repeated=\"(true)\"\s+path=\"([0-9,]+)\")?\s*\}\}"#)
     private static let keyedHTMLExpression = try! NSRegularExpression(pattern: #"\{\{\s*__foundry_html\s+key=\"([^\"]+)\"\s+default=\"([^\"]*)\"(?:\s+repeated=\"(true)\"\s+path=\"([0-9,]+)\")?\s*\}\}"#)
     private static let keyedMarkdownExpression = try! NSRegularExpression(pattern: #"\{\{\s*__foundry_markdown\s+key=\"([^\"]+)\"\s+default=\"([^\"]*)\"(?:\s+repeated=\"(true)\"\s+path=\"([0-9,]+)\")?\s*\}\}"#)
@@ -802,6 +807,14 @@ nonisolated enum PartTemplateRenderer {
     }
 
     private static func value(forExpression expression: String, context: PartTemplateContext) -> String {
+        // A condition tag that survives the condition pass belongs to a
+        // malformed template. Unknown expressions render as "", which would
+        // delete the tag and leave whatever it guarded rendering
+        // unconditionally — so control tags are kept, verbatim and visible.
+        let head = expression.drop { $0.isWhitespace }.prefix { !$0.isWhitespace }
+        if conditionKeywords.contains(String(head)) {
+            return "{{ \(expression) }}"
+        }
         let expressionRange = NSRange(expression.startIndex..., in: expression)
         if let match = dropZoneExpression.firstMatch(in: expression, range: expressionRange),
            let nameRange = Range(match.range(at: 1), in: expression) {
@@ -1240,47 +1253,90 @@ nonisolated enum PartTemplateRenderer {
         return String(format: "#%02X%02X%02X", channel(red), channel(green), channel(blue))
     }
 
+    /// One open `{{ if }}` while the single condition pass walks the template.
+    private struct ConditionBranch {
+        /// The enclosing markup is being emitted, so this `if` may emit at all.
+        let isLive: Bool
+        /// The branch that is current right now is emitted.
+        var isEmitting: Bool
+        /// A branch of this `if` has already been taken.
+        var hasMatched: Bool
+    }
+
+    /// Renders `{{ if }}` / `{{ elseif }}` / `{{ else }}` / `{{ endif }}` in a
+    /// single left-to-right pass over the template.
+    ///
+    /// This replaced a loop that resolved one condition per pass and gave up
+    /// after a fixed number of passes. Loop expansion runs first and
+    /// multiplies conditions, so any template with enough repeated conditions
+    /// — a navbar whose navigation loop repeats more than a handful of
+    /// conditions per page — kept the markup of every condition past the
+    /// budget. The generic `{{ }}` pass then deleted the leftover `if` and
+    /// `endif` tags as unknown expressions, so the gate failed *open* and
+    /// rendered its contents unconditionally: with `+ Items` switched off, the
+    /// navbar still emitted the item area (and its slot) once the site reached
+    /// seven pages. Every condition is now evaluated exactly once, and a
+    /// malformed template keeps its tags instead of losing its gates.
     private static func renderConditions(in template: String, context: PartTemplateContext) -> String {
-        var result = template
-        var remainingPasses = 100
-        while remainingPasses > 0 {
-            let boundaries = conditionBoundaryExpression.matches(in: result, range: NSRange(result.startIndex..., in: result))
-            var opening: NSTextCheckingResult?
-            var closing: NSTextCheckingResult?
-            for boundary in boundaries {
-                guard let keywordRange = Range(boundary.range(at: 1), in: result) else { continue }
-                if result[keywordRange].hasPrefix("if") {
-                    opening = boundary
-                } else if opening != nil {
-                    closing = boundary
-                    break
-                }
-            }
-            guard let opening, let closing,
-                  let openingRange = Range(opening.range(at: 0), in: result),
-                  let conditionRange = Range(opening.range(at: 2), in: result),
-                  let closingRange = Range(closing.range(at: 0), in: result) else { break }
-            remainingPasses -= 1
-            let firstCondition = String(result[conditionRange])
-            let body = String(result[openingRange.upperBound..<closingRange.lowerBound])
-            let matches = conditionBranchExpression.matches(in: body, range: NSRange(body.startIndex..., in: body))
-            var branches: [(condition: String?, body: String)] = []
-            var condition: String? = firstCondition
-            var start = body.startIndex
-            for branchMatch in matches {
-                guard let tagRange = Range(branchMatch.range(at: 0), in: body) else { continue }
-                branches.append((condition, String(body[start..<tagRange.lowerBound])))
-                condition = Range(branchMatch.range(at: 2), in: body).map { String(body[$0]) }
-                start = tagRange.upperBound
-            }
-            branches.append((condition, String(body[start...])))
-            let replacement = branches.first { branch in
-                guard let condition = branch.condition else { return true }
-                return conditionIsTrue(condition, context: context)
-            }?.body ?? ""
-            result.replaceSubrange(openingRange.lowerBound..<closingRange.upperBound, with: replacement)
+        let matches = conditionControlExpression.matches(in: template, range: NSRange(template.startIndex..., in: template))
+        guard !matches.isEmpty else { return template }
+
+        var output = ""
+        output.reserveCapacity(template.count)
+        var branches: [ConditionBranch] = []
+        var cursor = template.startIndex
+        /// Loop bodies repeat the same condition; evaluate each spelling once.
+        var evaluated: [String: Bool] = [:]
+
+        func isEmitting() -> Bool { branches.last?.isEmitting ?? true }
+
+        func condition(_ range: NSRange) -> Bool {
+            guard let expressionRange = Range(range, in: template) else { return false }
+            let expression = String(template[expressionRange])
+            if let cached = evaluated[expression] { return cached }
+            let value = conditionIsTrue(expression, context: context)
+            evaluated[expression] = value
+            return value
         }
-        return result
+
+        for match in matches {
+            guard let keywordRange = Range(match.range(at: 1), in: template),
+                  let tagRange = Range(match.range(at: 0), in: template) else { continue }
+            if isEmitting() {
+                output.append(contentsOf: template[cursor..<tagRange.lowerBound])
+            }
+            cursor = tagRange.upperBound
+            let keyword = template[keywordRange]
+
+            if keyword.hasPrefix("if") {
+                let isLive = isEmitting()
+                let satisfied = isLive && condition(match.range(at: 2))
+                branches.append(ConditionBranch(isLive: isLive, isEmitting: satisfied, hasMatched: satisfied))
+            } else if keyword.hasPrefix("elseif") {
+                guard var branch = branches.last else { return template }
+                let satisfied = branch.isLive && !branch.hasMatched && condition(match.range(at: 3))
+                branch.isEmitting = satisfied
+                branch.hasMatched = branch.hasMatched || satisfied
+                branches[branches.count - 1] = branch
+            } else if keyword == "else" {
+                guard var branch = branches.last else { return template }
+                branch.isEmitting = branch.isLive && !branch.hasMatched
+                branch.hasMatched = true
+                branches[branches.count - 1] = branch
+            } else {
+                guard !branches.isEmpty else { return template }
+                branches.removeLast()
+            }
+        }
+
+        // An unbalanced template renders untouched: its control tags stay in the
+        // output (and `value(forExpression:)` leaves them there) so the broken
+        // gate is visible instead of silently dropping the condition.
+        guard branches.isEmpty else { return template }
+        if isEmitting() {
+            output.append(contentsOf: template[cursor...])
+        }
+        return output
     }
 
     private static func conditionIsTrue(_ expression: String, context: PartTemplateContext) -> Bool {

@@ -284,4 +284,73 @@ struct PartTemplateTests {
 
         #expect(rendered == "https://example.com|https://example.com/about/|..|../assets|files/badge.svg|../assets/shared/icons/star.svg")
     }
+
+    @Test
+    func conditionsStayHonouredWhenLoopExpansionMultipliesThem() {
+        // Loop expansion runs before the condition pass, so a repeated loop
+        // body decides how many conditions a template really has. The pass
+        // once gave up after a fixed count and left the tail of the template
+        // with its `if`/`endif` tags stripped, which rendered the last gated
+        // block unconditionally — a navbar with seven pages emitted its item
+        // area with `+ Items` switched off.
+        // Three conditions per item plus the tail: 40 items give 121
+        // conditions, well past the 100 the old pass allowed.
+        let items: [PartPackageValue] = (0..<40).map {
+            .object([
+                "title": .string("Page \($0)"),
+                "a": .boolean(false),
+                "b": .boolean(false)
+            ])
+        }
+        let template = """
+        {{ loop navigation.items as item }}<li class="{{ if item.a }}a{{ endif }}{{ if item.b }}b{{ else }}{{ endif }}{{ if item.title }}{{ item.title }}{{ endif }}"></li>{{ endloop }}<p>{{ if control.itemsArea }}LEAK{{ endif }}</p>
+        """
+        let context = PartTemplateContext(
+            instanceID: UUID(),
+            packageIdentifier: "com.example.navigation",
+            properties: ["itemsArea": .boolean(false)],
+            templateValues: ["navigation.items": .array(items)],
+            slots: [:]
+        )
+
+        let rendered = PartTemplateRenderer.render(template, context: context)
+
+        #expect(rendered.contains("Page 0") && rendered.contains("Page 39"))
+        #expect(!rendered.contains("LEAK"), "a condition past the old pass budget lost its gate")
+        #expect(!rendered.contains("{{"), "every condition tag must be consumed")
+    }
+
+    @Test
+    func conditionChainsKeepTheirBranchesInsideAndOutsideEmittingMarkup() {
+        let context = PartTemplateContext(
+            instanceID: UUID(),
+            packageIdentifier: "com.example.branches",
+            properties: ["outer": .boolean(false), "inner": .boolean(true), "status": .string("draft")],
+            slots: [:]
+        )
+
+        let dead = { PartTemplateRenderer.render($0, context: context) }
+        #expect(dead("<a>{{ if control.outer }}{{ if control.inner }}x{{ else }}y{{ endif }}{{ else }}shown{{ endif }}</a>") == "<a>shown</a>")
+        #expect(dead("<a>{{ if control.outer }}<b>{{ if control.inner }}x{{ endif }}</b>{{ endif }}</a>") == "<a></a>")
+        #expect(dead("<a>{{ if control.status == \"published\" }}live{{ elseif control.status == \"draft\" }}draft{{ else }}other{{ endif }}</a>") == "<a>draft</a>")
+        #expect(dead("<a>{{ if control.status == \"draft\" }}draft{{ elseif control.status == \"draft\" }}again{{ else }}other{{ endif }}</a>") == "<a>draft</a>")
+    }
+
+    @Test
+    func anUnbalancedConditionKeepsItsTagsInsteadOfDroppingItsGate() {
+        let context = PartTemplateContext(
+            instanceID: UUID(),
+            packageIdentifier: "com.example.broken",
+            properties: ["show": .boolean(false)],
+            slots: [:]
+        )
+
+        let rendered = PartTemplateRenderer.render(
+            "<p>{{ if control.show }}closed{{ endif }}</p><p>{{ if control.show }}never closed",
+            context: context
+        )
+
+        #expect(rendered.contains("{{ if control.show }}"), "a broken gate must stay visible, not render its contents")
+        #expect(rendered.contains("<p>{{ if control.show }}never closed"), "the open gate must keep its tag")
+    }
 }
