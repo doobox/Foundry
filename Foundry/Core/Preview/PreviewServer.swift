@@ -629,14 +629,20 @@ nonisolated enum PreviewHTTPRouter {
         revision: UInt64,
         sessionID: UUID? = nil
     ) -> Data {
-        let body = liveReloadBody(
-            for: cgi.body,
-            path: "index.php",
-            revision: revision,
-            sessionID: sessionID
-        )
         let contentType = cgi.headers.first { $0.key.caseInsensitiveCompare("Content-Type") == .orderedSame }?.value
             ?? "text/html; charset=utf-8"
+        // Live reload belongs in a document. A .php path that answers with JSON, CSS or a file is
+        // still a .php path, so the decision has to follow the response rather than the route —
+        // otherwise the script is appended to whatever the page's PHP produced.
+        let isDocument = contentType.lowercased().contains("text/html")
+        let body = isDocument
+            ? liveReloadBody(
+                for: cgi.body,
+                path: "index.php",
+                revision: revision,
+                sessionID: sessionID
+            )
+            : cgi.body
         let forwardedHeaders = cgi.headers.filter {
             !["content-type", "content-length", "connection", "transfer-encoding"]
                 .contains($0.key.lowercased())
