@@ -253,6 +253,18 @@ nonisolated enum PartPackageValidator {
             return (path, contents)
             }
         )
+        // Editable areas are declared by the part's HTML template and its
+        // contributions, but they materialise as properties on the whole part
+        // definition. Every declared file — instance CSS and editor CSS included —
+        // may therefore read them through the control namespace.
+        var declarationSources = manifest.htmlContributions.map(\.template)
+        if let html = templateContents[manifest.render.html] { declarationSources.append(html) }
+        var editableNames: Set<String> = []
+        for source in declarationSources {
+            if let declarations = try? PartTemplateLoop.declarations(in: source) {
+                editableNames.formUnion(declarations.map(\.key))
+            }
+        }
         for declaredTemplate in templates {
             guard let path = declaredTemplate.path,
                   let template = templateContents[path] else {
@@ -262,6 +274,7 @@ nonisolated enum PartPackageValidator {
                 template,
                 location: path,
                 requiresEditorAttributes: declaredTemplate.requiresEditorAttributes,
+                editableNames: editableNames,
                 manifest: manifest,
                 into: &diagnostics
             )
@@ -293,6 +306,7 @@ nonisolated enum PartPackageValidator {
                 contribution.template,
                 location: "manifest.json:templates.htmlContributions[\(index)].template",
                 requiresEditorAttributes: false,
+                editableNames: editableNames,
                 manifest: manifest,
                 into: &diagnostics
             )
@@ -344,6 +358,7 @@ nonisolated enum PartPackageValidator {
         _ template: String,
         location templateLocation: String,
         requiresEditorAttributes: Bool,
+        editableNames: Set<String>,
         manifest: PartPackageManifest,
         into diagnostics: inout [PartPackageDiagnostic]
     ) {
@@ -419,18 +434,26 @@ nonisolated enum PartPackageValidator {
             }
         }
 
+        // Filters are only parsed inside a macro (see PartTemplateRenderer), so the check has to
+        // look there too. Scanning the raw text instead reads every "|word" in PHP, JavaScript or
+        // prose as a filter — a regex alternation, a bitwise or, a shell pipe.
         let supportedFilters: Set<String> = [
             "lighten", "darken", "withAlpha", "mix", "formatDate", "addDays", "addMonths",
             "escapeHTML", "escapeHTMLAttribute", "encodeURL", "encodeURIComponent", "encodeJSON"
         ]
-        for reference in template.references(matching: #"(?<!\|)\|(?!\|)\s*([A-Za-z][A-Za-z0-9_-]*)\b"#)
-            where !supportedFilters.contains(reference.value) {
-            diagnostics.append(templateDiagnostic(
-                templateLocation,
-                template: template,
-                offset: reference.offset,
-                message: "Unknown template filter '\(reference.value)'."
-            ))
+        let interpolationExpression = try! NSRegularExpression(pattern: #"\{\{\s*([^{}]+?)\s*\}\}"#)
+        for match in interpolationExpression.matches(in: template, range: NSRange(template.startIndex..., in: template)) {
+            guard let sourceRange = Range(match.range(at: 1), in: template) else { continue }
+            for filter in PartTemplateExpression.templateParts(String(template[sourceRange])).dropFirst() {
+                let name = String(filter.prefix { $0 != "(" }).trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !name.isEmpty, !supportedFilters.contains(name) else { continue }
+                diagnostics.append(templateDiagnostic(
+                    templateLocation,
+                    template: template,
+                    offset: match.range.location,
+                    message: "Unknown template filter '\(name)'."
+                ))
+            }
         }
         for property in manifest.resolvedProperties
             where property.control.type != .color {
@@ -464,6 +487,16 @@ nonisolated enum PartPackageValidator {
         }
         let primitiveDeclarations = (try? PartTemplateLoop.declarations(in: template)) ?? []
         let primitiveNames = primitiveDeclarations.map(\.key)
+        // Editable areas are stored as implicit properties on the part definition
+        // (PartPackageAdapter.definition), keyed by their permanent name, so a
+        // template can read its own content back through the control namespace as
+        // {{ control.<area> }}. The names come from the part's HTML template as well
+        // as from this file: a stylesheet declares no macros of its own yet still
+        // reads the same areas. They stay out of `propertyIDs` so that the control-id
+        // collision check below still compares declared controls only.
+        let readablePropertyIDs = propertyIDs
+            .union(primitiveNames)
+            .union(editableNames)
         let primitiveCandidateCount = template.matchCount(#"\{\{\s*(?:text|html|markdown|image|svg|video)\b[^}]*\}\}"#)
         if primitiveCandidateCount != primitiveNames.count {
             diagnostics.append(.init(
@@ -702,7 +735,7 @@ nonisolated enum PartPackageValidator {
             do {
                 let expression = try PartTemplateExpression.parse(condition)
                 try PartTemplateExpression.validate(expression)
-                for propertyID in Set(PartTemplateExpression.references(in: expression, groupNamespaces: namedGroupNamespaces)) where !propertyIDs.contains(propertyID) {
+                for propertyID in Set(PartTemplateExpression.references(in: expression, groupNamespaces: namedGroupNamespaces)) where !readablePropertyIDs.contains(propertyID) {
                     diagnostics.append(templateDiagnostic(
                         templateLocation,
                         template: template,
@@ -720,7 +753,6 @@ nonisolated enum PartPackageValidator {
             }
         }
 
-        let interpolationExpression = try! NSRegularExpression(pattern: #"\{\{\s*([^{}]+?)\s*\}\}"#)
         for match in interpolationExpression.matches(in: template, range: NSRange(template.startIndex..., in: template)) {
             guard let sourceRange = Range(match.range(at: 1), in: template) else { continue }
             let source = String(template[sourceRange]).trimmingCharacters(in: .whitespacesAndNewlines)
@@ -737,7 +769,7 @@ nonisolated enum PartPackageValidator {
             do {
                 let expression = try PartTemplateExpression.parse(expressionSource)
                 try PartTemplateExpression.validate(expression)
-                for propertyID in Set(PartTemplateExpression.references(in: expression, groupNamespaces: namedGroupNamespaces)) where !propertyIDs.contains(propertyID) {
+                for propertyID in Set(PartTemplateExpression.references(in: expression, groupNamespaces: namedGroupNamespaces)) where !readablePropertyIDs.contains(propertyID) {
                     diagnostics.append(templateDiagnostic(
                         templateLocation,
                         template: template,
@@ -757,7 +789,9 @@ nonisolated enum PartPackageValidator {
 
         let supportedMacroNames: Set<String> = [
             "id", "instance", "package", "site", "page", "path", "part", "control", "asset", "slot", "dropZone", "childArea",
-            "if", "elseif", "else", "endif", "loop", "endloop", "text", "html", "markdown", "image", "svg", "video", "canvas", "preview", "published", "navigation", "pages", "assets"
+            "if", "elseif", "else", "endif", "loop", "endloop", "text", "html", "markdown", "image", "svg", "video", "canvas", "preview", "published", "navigation", "pages", "assets",
+            // Rendered by PartBreakpointTemplateValues (theme screens): breakpoints.<name>.minimumWidth / .enabled
+            "breakpoints"
         ]
         for reference in template.references(matching: #"\{\{\s*([A-Za-z]+)(?:\.|\s|\}\})"#)
             where !supportedMacroNames.contains(reference.value) && !loopAliases.contains(reference.value) {
