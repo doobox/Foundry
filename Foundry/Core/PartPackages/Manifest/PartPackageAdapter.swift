@@ -72,8 +72,13 @@ nonisolated enum PartPackageAdapter {
 
     private static func propertyDefinitions(_ property: PartPackageProperty) -> [PartPropertyDefinition] {
         var definitions = basePropertyDefinitions(property)
+        // The manifest tooltip describes the whole row, whatever control kind renders
+        // it. Presentation-only rows carry no value, so a tooltip there would describe
+        // nothing.
+        let tooltip = property.control.type.permitsOmittedID ? nil : property.tooltip
         for index in definitions.indices {
             definitions[index].outputWhenHidden = property.outputWhenHidden
+            definitions[index].tooltip = tooltip
         }
         for (name, value) in property.breakpointDefaults {
             guard let breakpoint = ResponsiveBreakpoint(manifestKey: name), breakpoint != .mobile else { continue }

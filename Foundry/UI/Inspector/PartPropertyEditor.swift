@@ -95,6 +95,7 @@ struct PartPropertyEditor: View {
                 editorControl
             }
         }
+        .modifier(InspectorRowTooltip(definition.tooltip))
         .environment(\.inspectorControlReset, InspectorControlReset(
             isEnabled: canResetControl,
             action: resetControl
@@ -284,7 +285,7 @@ struct PartPropertyEditor: View {
                 }
             }
             .focusScope(themeSpacingFocusNamespace)
-            .help(part.definition.package?.manifest.resolvedProperties.first { $0.id == definition.key.rawValue }?.tooltip ?? "Spacing")
+            .help(definition.tooltip ?? "Spacing")
         case .themeBorderWidth:
             ThemeBorderWidthPartControl(label: definition.label, theme: theme, indicator: responsiveIndicator,
                 bootstrapBorders: part.definition.package?.manifest.resolvedProperties.first { $0.id == definition.key.rawValue }?.control.type == .borderSides,
@@ -293,7 +294,7 @@ struct PartPropertyEditor: View {
                     if case .themeBorderWidth(let value) = definition.defaultValue { return value }
                     return ThemeBorderWidthValue()
                 }, set: { setProperty(.themeBorderWidth($0)) }))
-                .help(part.definition.package?.manifest.resolvedProperties.first { $0.id == (definition.inspectorControlID ?? definition.key.rawValue) }?.tooltip ?? "Border")
+                .help(definition.tooltip ?? "Border")
         case .themeRadius:
             ThemeRadiusPartControl(label: definition.label, theme: theme, indicator: responsiveIndicator,
                 value: Binding(get: {
@@ -301,7 +302,7 @@ struct PartPropertyEditor: View {
                     if case .themeRadius(let value) = definition.defaultValue { return value }
                     return ThemeRadiusValue()
                 }, set: { setProperty(.themeRadius($0)) }))
-                .help(part.definition.package?.manifest.resolvedProperties.first { $0.id == definition.key.rawValue }?.tooltip ?? "Radius")
+                .help(definition.tooltip ?? "Radius")
         case .themeMargin:
             ThemeMarginPartControl(label: definition.label, theme: theme, indicator: responsiveIndicator,
                 bootstrapSpacing: isBootstrapSpacing,
@@ -310,7 +311,7 @@ struct PartPropertyEditor: View {
                     if case .themeMargin(let value) = definition.defaultValue { return value }
                     return ThemeMarginValue()
                 }, set: { setProperty(.themeMargin($0)) }))
-                .help(part.definition.package?.manifest.resolvedProperties.first { $0.id == definition.key.rawValue }?.tooltip ?? "Margin")
+                .help(definition.tooltip ?? "Margin")
         case .themePadding:
             ThemePaddingPartControl(label: definition.label, theme: theme, indicator: responsiveIndicator,
                 bootstrapSpacing: isBootstrapSpacing,
@@ -319,7 +320,7 @@ struct PartPropertyEditor: View {
                     if case .themePadding(let value) = definition.defaultValue { return value }
                     return ThemePaddingValue()
                 }, set: { setProperty(.themePadding($0)) }))
-                .help(part.definition.package?.manifest.resolvedProperties.first { $0.id == definition.key.rawValue }?.tooltip ?? "Padding")
+                .help(definition.tooltip ?? "Padding")
         case .edges(let units):
             ThemeMarginPartControl(label: definition.label, theme: theme, indicator: responsiveIndicator,
                 allowsThemeTokens: false, unitChoices: units, fallbackLabel: "Edges",
@@ -328,7 +329,7 @@ struct PartPropertyEditor: View {
                     if case .themeMargin(let value) = definition.defaultValue { return value }
                     return PartPackageThemeMarginControl.customZero(units: units)
                 }, set: { setProperty(.themeMargin($0)) }))
-                .help(part.definition.package?.manifest.resolvedProperties.first { $0.id == definition.key.rawValue }?.tooltip ?? "Edges")
+                .help(definition.tooltip ?? "Edges")
         case .corners(let units):
             ThemeRadiusPartControl(label: definition.label, theme: theme, indicator: responsiveIndicator,
                 allowsThemeTokens: false, unitChoices: units, fallbackLabel: "Corners",
@@ -337,7 +338,7 @@ struct PartPropertyEditor: View {
                     if case .themeRadius(let value) = definition.defaultValue { return value }
                     return PartPackageThemeRadiusControl.customZero(units: units)
                 }, set: { setProperty(.themeRadius($0)) }))
-                .help(part.definition.package?.manifest.resolvedProperties.first { $0.id == definition.key.rawValue }?.tooltip ?? "Corners")
+                .help(definition.tooltip ?? "Corners")
         case .fontWeight(let font):
             FontFacePartControl(label: definition.label,
                 options: fontFaceOptions(font: font, editsWeight: true),
@@ -1850,6 +1851,26 @@ private extension PartPropertyControl {
         switch self {
         case .colorWithOpacity, .literalColor(allowsOpacity: true): true
         default: false
+        }
+    }
+}
+
+
+/// Applies the manifest tooltip to a whole inspector row. A modifier rather than a
+/// bare `.help(...)` so an absent tooltip attaches no help at all instead of an
+/// empty one.
+private struct InspectorRowTooltip: ViewModifier {
+    let text: String?
+
+    init(_ text: String?) {
+        self.text = text
+    }
+
+    func body(content: Content) -> some View {
+        if let text, !text.isEmpty {
+            content.help(text)
+        } else {
+            content
         }
     }
 }
