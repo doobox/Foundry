@@ -46,7 +46,7 @@ nonisolated enum PartPackageManifestSchema {
     private static let assetKeys: Set<String> = ["path", "scope"]
     private static let renditionKeys: Set<String> = ["id", "maximumDimension"]
     private static let controlGroupKeys: Set<String> = [
-        "type", "id", "targetSelector", "backgroundTypes", "supportsHover", "colourSections", "include", "defaults", "visibleWhen", "outputWhenHidden", "excludeControls", "allowedOptions"
+        "type", "id", "targetSelector", "backgroundTypes", "supportsHover", "colourSections", "include", "label", "defaults", "visibleWhen", "outputWhenHidden", "excludeControls", "allowedOptions"
     ]
     private static let sectionKeys: Set<String> = ["section", "systemImage", "visibleWhen", "controls"]
 
@@ -561,6 +561,10 @@ nonisolated enum PartPackageManifestSchema {
                     diagnostics.append(.init(severity: .error, location: location + ".include", message: "include must name one or more distinct controls: themeColors, foregroundColor, backgroundColor, borderColor or linkColor."))
                 }
             }
+            validateColourLabels(controlGroup, location: location, into: &diagnostics)
+        } else if controlGroup["label"] != nil {
+            diagnostics.append(.init(severity: .warning, location: location + ".label",
+                message: "label names the pickers of a colourControls group; this setting was ignored."))
         }
         if controlGroup["colourSections"] != nil, !["background", "foreground"].contains(controlGroup["type"] as? String ?? "") {
             diagnostics.append(.init(severity: .error, location: location + ".colourSections", message: "colourSections applies to background and foreground control groups. Links always use link colours."))
@@ -590,6 +594,37 @@ nonisolated enum PartPackageManifestSchema {
             }
         }
         validateControlGroupSubsetting(controlGroup, type: type, location: location, into: &diagnostics)
+    }
+
+    /// One label per included colour picker, in `include`'s order.
+    ///
+    /// An entry may be empty - that picker keeps the name its definition gives it - but there can never be
+    /// more entries than pickers, and a bare string is not a label per picker at all: it would silently name
+    /// the first one and say nothing about the rest.
+    private static func validateColourLabels(
+        _ controlGroup: [String: Any],
+        location: String,
+        into diagnostics: inout [PartPackageDiagnostic]
+    ) {
+        guard let label = controlGroup["label"] else { return }
+
+        let pickers = (controlGroup["include"] as? [String])?.count ?? 0
+
+        guard let labels = label as? [String] else {
+            if label is String {
+                diagnostics.append(.init(severity: .warning, location: location + ".label",
+                    message: "label names one included picker each; write an array, one entry per include, e.g. [\"Value\", \"Scale\"]."))
+            } else {
+                diagnostics.append(.init(severity: .error, location: location + ".label",
+                    message: "label must be an array of strings, one per included picker."))
+            }
+            return
+        }
+
+        if labels.count > pickers {
+            diagnostics.append(.init(severity: .error, location: location + ".label",
+                message: "label has \(labels.count) entries for \(pickers) included picker(s); one entry per picker, in include's order."))
+        }
     }
 
     /// Checks `excludeControls` and `allowedOptions` against the controls the group
