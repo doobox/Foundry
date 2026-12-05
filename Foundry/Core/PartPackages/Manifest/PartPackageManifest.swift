@@ -404,6 +404,9 @@ nonisolated struct PartPackageControlGroup: Codable, Equatable, Sendable {
     let colourSections: [String]
     /// The complete colour pickers to stack, in their declared order.
     let include: [PartPackageControl.Kind]
+    /// What to call each included picker, in the same order. A picker this leaves out keeps the name its
+    /// definition gives it, and the `_variant` / `_opacity` rows are never renamed - they are not pickers.
+    let labels: [String]
     /// Lets a part adjust a shared group's injected defaults (e.g. a
     /// different starting padding) without hand-declaring the whole group.
     let defaults: [String: PartPackageValue]
@@ -430,6 +433,7 @@ nonisolated struct PartPackageControlGroup: Codable, Equatable, Sendable {
         supportsHover: Bool = true,
         colourSections: [String] = ["themes"],
         include: [PartPackageControl.Kind] = [],
+        labels: [String] = [],
         defaults: [String: PartPackageValue] = [:],
         visibleWhen: PartPackageVisibilityCondition? = nil,
         outputWhenHidden: Bool = true,
@@ -443,6 +447,7 @@ nonisolated struct PartPackageControlGroup: Codable, Equatable, Sendable {
         self.supportsHover = supportsHover
         self.colourSections = colourSections
         self.include = include
+        self.labels = labels
         self.defaults = defaults
         self.visibleWhen = visibleWhen
         self.outputWhenHidden = outputWhenHidden
@@ -458,6 +463,7 @@ nonisolated struct PartPackageControlGroup: Codable, Equatable, Sendable {
         case supportsHover
         case colourSections
         case include
+        case label
         case defaults
         case visibleWhen
         case outputWhenHidden
@@ -478,6 +484,15 @@ nonisolated struct PartPackageControlGroup: Codable, Equatable, Sendable {
         supportsHover = try container.decodeIfPresent(Bool.self, forKey: .supportsHover) ?? true
         colourSections = try container.decodeIfPresent([String].self, forKey: .colourSections) ?? ["themes"]
         include = try container.decodeIfPresent([PartPackageControl.Kind].self, forKey: .include) ?? []
+        // a single string is not one label per picker, but decoding is not where that is judged: the schema
+        // warns about it, and reading it as the first picker's label keeps the manifest usable meanwhile
+        if let list = try? container.decodeIfPresent([String].self, forKey: .label) {
+            labels = list
+        } else if let single = try? container.decodeIfPresent(String.self, forKey: .label) {
+            labels = [single]
+        } else {
+            labels = []
+        }
         defaults = try container.decodeIfPresent([String: PartPackageValue].self, forKey: .defaults) ?? [:]
         visibleWhen = try container.decodeIfPresent(PartPackageVisibilityCondition.self, forKey: .visibleWhen)
         outputWhenHidden = try container.decodeIfPresent(Bool.self, forKey: .outputWhenHidden) ?? true
@@ -498,6 +513,7 @@ nonisolated struct PartPackageControlGroup: Codable, Equatable, Sendable {
         if !defaults.isEmpty { try container.encode(defaults, forKey: .defaults) }
         if colourSections != ["themes"] { try container.encode(colourSections, forKey: .colourSections) }
         if type == .colourControls { try container.encode(include, forKey: .include) }
+        if type == .colourControls, !labels.isEmpty { try container.encode(labels, forKey: .label) }
         try container.encodeIfPresent(visibleWhen, forKey: .visibleWhen)
         if type == .colourControls, !outputWhenHidden { try container.encode(false, forKey: .outputWhenHidden) }
         if !excludeControls.isEmpty { try container.encode(excludeControls, forKey: .excludeControls) }
@@ -509,11 +525,20 @@ nonisolated struct PartPackageControlGroup: Codable, Equatable, Sendable {
         let definition = BuiltInControlGroupRegistry.definition(for: type)
         let base: [PartPackageProperty]
         if type == .colourControls {
-            base = include.flatMap { kind -> [PartPackageProperty] in
+            base = include.enumerated().flatMap { index, kind -> [PartPackageProperty] in
                 guard let localID = kind.colourControlsLocalID else { return [] }
                 // Keep the whole picker module together. Supplementary rows use
                 // its local ID followed by an underscore (e.g. foreground_opacity).
-                return definition.controls.filter { $0.id == localID || $0.id.hasPrefix(localID + "_") }
+                let rows = definition.controls.filter { $0.id == localID || $0.id.hasPrefix(localID + "_") }
+                let label = labels.indices.contains(index) ? labels[index].trimmingCharacters(in: .whitespacesAndNewlines) : ""
+                guard !label.isEmpty else { return rows }
+                return rows.map { row in
+                    // the picker itself, never `foreground_variant` or `foreground_opacity`
+                    guard row.id == localID else { return row }
+                    var row = row
+                    row.label = label
+                    return row
+                }
             }
         } else if type == .background {
             base = configuredBackgroundProperties(definition.controls)
@@ -965,7 +990,8 @@ nonisolated struct PartPackageProperty: Codable, Equatable, Identifiable, Sendab
         control.type == .video && controlGroupSource?.type == .background
     }
     var id: String
-    let label: String
+    /// `var`: a `colourControls` group renames the pickers it includes, one label per `include` entry.
+    var label: String
     let noteTitle: String?
     let noteBody: String
     let noteSystemImage: String?
