@@ -1161,7 +1161,14 @@ nonisolated struct PartPackageProperty: Codable, Equatable, Identifiable, Sendab
             ? try container.decodeIfPresent(String.self, forKey: .systemImage)
             : nil
 
-        let defaults = try container.decodeIfPresent([String: PartPackageValue].self, forKey: .defaultValue)
+        let declaredDefaults = try container.decodeIfPresent([String: PartPackageValue].self, forKey: .defaultValue)
+        let controlType = control.type
+        var defaults: [String: PartPackageValue]?
+        if let declaredDefaults {
+            defaults = controlType == .color
+                ? PartPackageProperty.colorDefaults(declaredDefaults)
+                : declaredDefaults
+        }
         if let defaults {
             guard defaults["xs"] != nil || control.type == .space else { throw DecodingError.dataCorruptedError(forKey: .defaultValue, in: container, debugDescription: "defaults.xs is required") }
             for (name, value) in defaults where name != "xs" {
@@ -1185,6 +1192,30 @@ nonisolated struct PartPackageProperty: Codable, Equatable, Identifiable, Sendab
             guard let base = defaults?["xs"] ?? implicitDefault else { throw DecodingError.keyNotFound(CodingKeys.defaultValue, .init(codingPath: decoder.codingPath, debugDescription: "defaults.xs is required")) }
             defaultValue = base
             responsive = try container.decodeIfPresent(Bool.self, forKey: .responsive) ?? false
+        }
+    }
+
+    /// A color default may name both appearances; the value the document stores
+    /// is the `light-dark()` string the picker writes, so one spelling reaches
+    /// the renderer whichever way the manifest declared it.
+    private static func colorDefaults(
+        _ defaults: [String: PartPackageValue]
+    ) -> [String: PartPackageValue] {
+        defaults.mapValues(colorDefaultValue)
+    }
+
+    private static func colorDefaultValue(_ value: PartPackageValue) -> PartPackageValue {
+        switch value {
+        case .object(let pair):
+            guard case .string(let light)? = pair["light"],
+                  case .string(let dark)? = pair["dark"],
+                  let lightColor = PartColorChannels(hex: light),
+                  let darkColor = PartColorChannels(hex: dark) else { return value }
+            return .string(PartColorPair(light: lightColor, dark: darkColor).text)
+        case .array(let values):
+            return .array(values.map(colorDefaultValue))
+        default:
+            return value
         }
     }
 
@@ -1366,6 +1397,15 @@ nonisolated struct PartPackageControl: Codable, Equatable, Sendable {
         case hsla
         case hslValues
         case hslaValues
+
+        /// A color function a declaration can wrap in `light-dark()`, as opposed
+        /// to the bare values a part assembles into one itself.
+        var isValueFragment: Bool {
+            switch self {
+            case .hex, .rgb, .rgba, .hsl, .hsla: false
+            case .hexValue, .rgbValues, .rgbaValues, .hslValues, .hslaValues: true
+            }
+        }
     }
 
     enum Kind: String, Codable, CaseIterable, Sendable {

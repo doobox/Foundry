@@ -1317,7 +1317,11 @@ nonisolated enum PartPackageManifestSchema {
         for key in ["default", "trueValue", "falseValue", "argument1", "argument2"] {
             if key == "default" && (type == .space || type == .themeSpacing || type == .themePadding || type == .themeMargin || type == .themeBorder || type == .borderSides || type == .themeRadius || type == .edges || type == .corners) { continue }
             if key == "default" && type == .themeFont && property[key] is [String: Any] { continue }
+            if key == "default" && type == .color { continue }
             optionalPartValue(key, in: property, location: location, into: &diagnostics)
+        }
+        if type == .color, let value = property["default"] {
+            validateColorDefault(value, count: count, location: location, into: &diagnostics)
         }
 
         let permitsMissingDefault = type == .divider || type == .spacer || type == .image || type == .svg || type == .video || type == .note || type == .math
@@ -1625,6 +1629,53 @@ nonisolated enum PartPackageManifestSchema {
         }
         if !values.contains(string) {
             diagnostics.append(.init(severity: .error, location: "\(location):\(key)", message: "\(key) must be one of: \(values.sorted().joined(separator: ", "))."))
+        }
+    }
+
+    /// A color default is a color string, or a light/dark pair — one entry per
+    /// channel on a control with count.
+    private static func validateColorDefault(
+        _ value: Any,
+        count: Int?,
+        location: String,
+        into diagnostics: inout [PartPackageDiagnostic]
+    ) {
+        let path = location + ":default"
+        guard let count else {
+            if value is [Any] {
+                diagnostics.append(.init(severity: .error, location: path, message: "A color control without count holds one color; give it count to hold several."))
+                return
+            }
+            validateColorEntry(value, location: path, into: &diagnostics)
+            return
+        }
+        guard let entries = value as? [Any] else {
+            diagnostics.append(.init(severity: .error, location: path, message: "count is \(count), so the default must be one color per channel."))
+            return
+        }
+        if entries.count != count {
+            diagnostics.append(.init(severity: .error, location: path, message: "count is \(count), so the default needs \(count) entries."))
+        }
+        for (index, entry) in entries.enumerated() {
+            validateColorEntry(entry, location: "\(path)[\(index)]", into: &diagnostics)
+        }
+    }
+
+    private static func validateColorEntry(_ value: Any, location: String, into diagnostics: inout [PartPackageDiagnostic]) {
+        if let pair = value as? [String: Any] {
+            unknownKeys(in: pair, allowed: ["light", "dark"], location: location, into: &diagnostics)
+            for key in ["light", "dark"] where pair[key] == nil {
+                diagnostics.append(.init(severity: .error, location: location, message: "A color pair needs both light and dark."))
+            }
+            for key in ["light", "dark"] {
+                guard let component = pair[key], !(component is String) else { continue }
+                diagnostics.append(.init(severity: .error, location: location, message: "\(key) must be a color string."))
+            }
+            return
+        }
+        guard value is String else {
+            diagnostics.append(.init(severity: .error, location: location, message: "A color must be a color string or a light/dark pair."))
+            return
         }
     }
 

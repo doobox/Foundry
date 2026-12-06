@@ -904,7 +904,8 @@ struct PartPackageTests {
         #expect(responsiveHTML.contains("border-width: " + expected))
         #expect(responsiveHTML.contains("--numeric-top: 12px"))
         #expect(responsiveHTML.contains("border-style: dashed"))
-#expect(responsiveHTML.contains("border-color: #123456"))
+        // A color control hands CSS a pair, even when both halves are equal.
+        #expect(responsiveHTML.contains("border-color: light-dark(#123456, #123456)"))
         let exported = StaticSiteRenderer().render(site: responsiveSite)
         #expect(exported.files.contains { $0.contents.contains("border-width: " + expected) })
         #expect(exported.files.contains { $0.contents.contains("--numeric-top: 12px") })
@@ -3271,7 +3272,9 @@ struct PartPackageTests {
         \(declarations),
         {"id" : "defaultHex", "type" : "color", "defaults" : {"xs" : "#FF3366"}},
         {"id" : "opaqueRGBA", "type" : "color", "outputFormat" : "rgba", "defaults" : {"xs" : "#FF3366"}},
-        {"id" : "array", "type" : "color", "count" : 2, "outputFormat" : "rgbValues", "defaults" : {"xs" : ["#FF3366", "#3366CC"]}}
+        {"id" : "array", "type" : "color", "count" : 2, "outputFormat" : "rgbValues", "defaults" : {"xs" : ["#FF3366", "#3366CC"]}},
+        {"id" : "paired", "type" : "color", "defaults" : {"xs" : {"light" : "#FF3366", "dark" : "#0A0A0A"}}},
+        {"id" : "pairedFragments", "type" : "color", "outputFormat" : "hexValue", "defaults" : {"xs" : {"light" : "#FF3366", "dark" : "#0A0A0A"}}}
         ], "templates" : {"html" : "part.html"}
         }
         """
@@ -3284,18 +3287,31 @@ struct PartPackageTests {
         })
         let resolved = PartPackageDerivedValueResolver.resolve(values, properties: manifest.resolvedProperties)
 
-        #expect(resolved["hex"] == .string("#FF336680"))
+        // A color is a pair; a value format is a fragment, so it describes the
+        // light half and leaves `control.x.dark` for the other appearance.
+        #expect(resolved["hex"] == .string("light-dark(#FF336680, #FF336680)"))
         #expect(resolved["hexValue"] == .string("FF336680"))
-        #expect(resolved["rgb"] == .string("rgb(255 51 102 / 0.502)"))
-        #expect(resolved["rgba"] == .string("rgba(255, 51, 102, 0.502)"))
+        #expect(resolved["rgb"] == .string("light-dark(rgb(255 51 102 / 0.502), rgb(255 51 102 / 0.502))"))
+        #expect(resolved["rgba"] == .string("light-dark(rgba(255, 51, 102, 0.502), rgba(255, 51, 102, 0.502))"))
         #expect(resolved["rgbValues"] == .string("255, 51, 102"))
         #expect(resolved["rgbaValues"] == .string("255, 51, 102, 0.502"))
-        #expect(resolved["hsl"] == .string("hsl(345 100% 60% / 0.502)"))
-        #expect(resolved["hsla"] == .string("hsla(345, 100%, 60%, 0.502)"))
+        #expect(resolved["hsl"] == .string("light-dark(hsl(345 100% 60% / 0.502), hsl(345 100% 60% / 0.502))"))
+        #expect(resolved["hsla"] == .string("light-dark(hsla(345, 100%, 60%, 0.502), hsla(345, 100%, 60%, 0.502))"))
         #expect(resolved["hslValues"] == .string("345, 100%, 60%"))
         #expect(resolved["hslaValues"] == .string("345, 100%, 60%, 0.502"))
-        #expect(resolved["defaultHex"] == .string("#FF3366"))
-        #expect(resolved["opaqueRGBA"] == .string("rgba(255, 51, 102, 1)"))
+        #expect(resolved["defaultHex"] == .string("light-dark(#FF3366, #FF3366)"))
+        #expect(resolved["opaqueRGBA"] == .string("light-dark(rgba(255, 51, 102, 1), rgba(255, 51, 102, 1))"))
+
+        // A declared pair survives every format that is a color, and each half
+        // is readable by name.
+        #expect(resolved["paired"] == .string("light-dark(#FF3366, #0A0A0A)"))
+        #expect(resolved["paired.light"] == .string("#FF3366"))
+        #expect(resolved["paired.dark"] == .string("#0A0A0A"))
+        #expect(resolved["paired.red"] == resolved["paired.light.red"])
+        #expect(resolved["paired.light.red"] == .number(255))
+        #expect(resolved["paired.dark.red"] == .number(10))
+        #expect(resolved["pairedFragments"] == .string("FF3366"))
+        #expect(resolved["pairedFragments.dark"] == .string("0A0A0A"))
         #expect(resolved["array"] == .array([
             .string("255, 51, 102"),
             .string("51, 102, 204")
@@ -3333,15 +3349,100 @@ struct PartPackageTests {
             ]) { current, _ in current },
             slots: [:]
         )
-        #expect(PartTemplateRenderer.render("{{ control.defaultHex | lighten(50) }}", context: context) == "#FF99B3")
-        #expect(PartTemplateRenderer.render("{{ control.defaultHex | darken(50) }}", context: context) == "#801A33")
-        #expect(PartTemplateRenderer.render("{{ control.defaultHex | withAlpha(0.5) }}", context: context) == "#FF336680")
-        #expect(PartTemplateRenderer.render("{{ control.defaultHex | mix('#3366CC', 25) }}", context: context) == "#CC4080")
-        #expect(PartTemplateRenderer.render("{{ control.defaultHex | lighten(control.filterAmount) }}", context: context) == "#FF668C")
-        #expect(PartTemplateRenderer.render("{{ control.defaultHex | withAlpha(control.filterAlpha) }}", context: context) == "#FF336680")
-        #expect(PartTemplateRenderer.render("{{ control.defaultHex | mix(control.mixTarget, control.filterAmount) }}", context: context) == "#CC4080")
-        #expect(PartTemplateRenderer.render("{{ control.defaultHex | mix(control.rgba, control.filterAmount) }}", context: context) == "#FF3366")
-        #expect(PartTemplateRenderer.render("{{ control.rgba | darken(25) }}", context: context) == "rgba(191, 38, 77, 0.502)")
+        // A filter moves both halves, so a paired color keeps its two appearances.
+        #expect(PartTemplateRenderer.render("{{ control.defaultHex | lighten(50) }}", context: context) == "light-dark(#FF99B3, #FF99B3)")
+        #expect(PartTemplateRenderer.render("{{ control.defaultHex | darken(50) }}", context: context) == "light-dark(#801A33, #801A33)")
+        #expect(PartTemplateRenderer.render("{{ control.defaultHex | withAlpha(0.5) }}", context: context) == "light-dark(#FF336680, #FF336680)")
+        #expect(PartTemplateRenderer.render("{{ control.defaultHex | mix('#3366CC', 25) }}", context: context) == "light-dark(#CC4080, #CC4080)")
+        #expect(PartTemplateRenderer.render("{{ control.defaultHex | lighten(control.filterAmount) }}", context: context) == "light-dark(#FF668C, #FF668C)")
+        #expect(PartTemplateRenderer.render("{{ control.defaultHex | withAlpha(control.filterAlpha) }}", context: context) == "light-dark(#FF336680, #FF336680)")
+        #expect(PartTemplateRenderer.render("{{ control.defaultHex | mix(control.mixTarget, control.filterAmount) }}", context: context) == "light-dark(#CC4080, #CC4080)")
+        #expect(PartTemplateRenderer.render("{{ control.defaultHex | mix(control.rgba, control.filterAmount) }}", context: context) == "light-dark(#FF3366, #FF3366)")
+        #expect(PartTemplateRenderer.render("{{ control.rgba | darken(25) }}", context: context) == "light-dark(rgba(191, 38, 77, 0.502), rgba(191, 38, 77, 0.502))")
+        #expect(PartTemplateRenderer.render("{{ control.paired | lighten(50) }}", context: context) == "light-dark(#FF99B3, #858585)")
+        #expect(PartTemplateRenderer.render("{{ control.paired.dark | lighten(50) }}", context: context) == "#858585")
+        #expect(PartTemplateRenderer.render("{{ control.paired.light.red }}", context: context) == "255")
+    }
+
+    @Test
+    func colorPairDefaultsValidateAndReadAsOnePair() throws {
+        func diagnostics(_ declaration: String) throws -> [PartPackageDiagnostic] {
+            let json = """
+            {
+            "minimumAPIVersion" : 1,
+            "id" : "com.example.color-pair",
+            "title" : "Color pair", "description" : "Color pair contract",
+            "version" : "1.0.0",
+            "group" : "Other", "assets" : [],
+            "inspector" : [\(declaration)],
+            "templates" : {"html" : "part.html"}
+            }
+            """
+            return try PartPackageManifestSchema.diagnostics(for: Data(json.utf8))
+        }
+
+        #expect(try diagnostics("{\"id\" : \"accent\", \"type\" : \"color\", \"defaults\" : {\"xs\" : {\"light\" : \"#FFFFFF\", \"dark\" : \"#000000\"}}}").isEmpty)
+        #expect(try diagnostics("{\"id\" : \"accent\", \"type\" : \"color\", \"count\" : 2, \"defaults\" : {\"xs\" : [{\"light\" : \"#FFFFFF\", \"dark\" : \"#000000\"}, \"#CED4DA\"]}}").isEmpty)
+
+        // A misspelled half would silently become "both halves equal".
+        #expect(try diagnostics("{\"id\" : \"accent\", \"type\" : \"color\", \"defaults\" : {\"xs\" : {\"light\" : \"#FFFFFF\", \"darkd\" : \"#000000\"}}}")
+            .contains { $0.severity == .warning })
+        #expect(try diagnostics("{\"id\" : \"accent\", \"type\" : \"color\", \"defaults\" : {\"xs\" : {\"light\" : \"#FFFFFF\"}}}")
+            .contains { $0.severity == .error })
+        #expect(try diagnostics("{\"id\" : \"accent\", \"type\" : \"color\", \"count\" : 2, \"defaults\" : {\"xs\" : [\"#FFFFFF\"]}}")
+            .contains { $0.severity == .error })
+        #expect(try diagnostics("{\"id\" : \"accent\", \"type\" : \"color\", \"defaults\" : {\"xs\" : [\"#FFFFFF\", \"#000000\"]}}")
+            .contains { $0.severity == .error })
+
+        // A pair may also be written as a string, short hex included.
+        let written = try JSONDecoder().decode(PartPackageManifest.self, from: Data("""
+        {
+        "minimumAPIVersion" : 1,
+        "id" : "com.example.color-pair",
+        "title" : "Color pair", "description" : "Color pair contract",
+        "version" : "1.0.0",
+        "group" : "Other", "assets" : [],
+        "inspector" : [{"id" : "accent", "type" : "color", "defaults" : {"xs" : "light-dark(#FFF, #000)"}}],
+        "templates" : {"html" : "part.html"}
+        }
+        """.utf8))
+        let stored: [String: PartPackageValue] = ["accent": .string("light-dark(#FFF, #000)")]
+        let resolved = PartPackageDerivedValueResolver.resolve(stored, properties: written.resolvedProperties)
+        #expect(resolved["accent"] == .string("light-dark(#FFFFFF, #000000)"))
+        #expect(resolved["accent.dark.red"] == .number(0))
+
+        // The whole chain — schema, decode and the decoded-manifest checks a pack
+        // actually meets — has to take the pair too.
+        let identifier = "com.example.color-pair" + UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
+        let url = try makePackage(
+            // The shape the sheets pack's PWA theme has: a switch, and a pair behind it.
+            manifest: manifest(withInspectorEntries: """
+            {"type" : "toggle", "id" : "showAccent", "defaults" : {"xs" : true}},
+            {"type" : "color", "id" : "accent", "responsive" : false,
+             "defaults" : {"xs" : {"light" : "#FFFFFF", "dark" : "#000000"}},
+             "visibleWhen" : {"id" : "showAccent", "value" : true}}
+            """)
+                .replacingOccurrences(of: "com.example.card", with: identifier),
+            template: #"<div class="{{ part.class }}" {{ part.attributes }} style="color: {{ control.accent }}">{{ childArea("content") }}</div>"#
+        )
+        defer { try? FileManager.default.removeItem(at: url) }
+        let package = try PartPackageLoader.load(from: url)
+        let accent = try #require(package.manifest.resolvedProperties.first { $0.id == "accent" })
+        #expect(accent.defaultValue == .string("light-dark(#FFFFFF, #000000)"))
+    }
+
+    @Test
+    func aPickedColorLandsInTheHalfTheCanvasShows() throws {
+        let picked = try #require(PartColorChannels(hex: "#123456"))
+        let pair = try #require(PartColorPair("light-dark(#FF3366, #0A0A0A)"))
+
+        #expect(pair.replacing(appearance: .light, with: picked).text == "light-dark(#123456, #0A0A0A)")
+        #expect(pair.replacing(appearance: .dark, with: picked).text == "light-dark(#FF3366, #123456)")
+
+        // A value that is not a pair yet starts one, with the pick on both sides.
+        let single = try #require(PartColorPair("#FF3366"))
+        #expect(single.replacing(appearance: .dark, with: picked).text == "light-dark(#FF3366, #123456)")
+        #expect(single.text == "light-dark(#FF3366, #FF3366)")
     }
 
     @Test
