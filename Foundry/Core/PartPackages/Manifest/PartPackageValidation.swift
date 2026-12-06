@@ -1263,10 +1263,12 @@ nonisolated enum PartPackageValidator {
             let pattern = property.control.opacity == true
                 ? #"^#[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?$"#
                 : #"^#[0-9A-Fa-f]{6}$"#
-            if !value.matches(pattern) {
+            // A color names both appearances at once; each half is a color of its own.
+            let halves = PartColorPair.halves(in: value) ?? [value]
+            if halves.isEmpty || !halves.allSatisfy({ $0.matches(pattern) }) {
                 diagnostics.append(.init(severity: .error, location: location, message: property.control.opacity == true
                     ? "A color default must be a six- or eight-digit hexadecimal colour."
-                    : "A color default must be a six-digit hexadecimal colour; visibleWhen opacity to use alpha."))
+                    : "A color default must be a six-digit hexadecimal color; enable opacity to use alpha."))
             }
         case .themeShadow:
             guard case .string(let value) = defaultValue else {

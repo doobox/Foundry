@@ -73,8 +73,8 @@ nonisolated enum PartPackageDerivedValueResolver {
     ) -> PartPackageValue {
         switch stored {
         case .string(let value):
-            guard let color = PartColorChannels(hex: value) else { return stored }
-            return .string(color.formatted(
+            guard let pair = PartColorPair(value) else { return stored }
+            return .string(pair.formatted(
                 as: control.outputFormat ?? .hex,
                 includesOpacity: control.opacity == true
             ))
@@ -93,23 +93,51 @@ nonisolated enum PartPackageDerivedValueResolver {
     ) {
         switch stored {
         case .string(let value):
-            guard let color = PartColorChannels(hex: value) else { return }
-            addColorValues(color, reference: propertyID, control: control, to: &values)
+            guard let pair = PartColorPair(value) else { return }
+            addColorValues(pair, reference: propertyID, control: control, to: &values)
         case .array(let colors):
             for (index, value) in colors.enumerated() {
                 guard case .string(let hex) = value,
-                      let color = PartColorChannels(hex: hex) else { continue }
-                addColorValues(color, reference: "\(propertyID)[\(index)]", control: control, to: &values)
+                      let pair = PartColorPair(hex) else { continue }
+                addColorValues(pair, reference: "\(propertyID)[\(index)]", control: control, to: &values)
             }
         default:
             return
         }
     }
 
+    /// Publishes one color: the pair at its own key, each half by name, and the
+    /// bare channels — red, hue, contrast — for the light half, which is how a
+    /// part written before the pair existed keeps reading them.
+    private static func addColorValues(
+        _ pair: PartColorPair,
+        reference: String,
+        control: PartPackageControl,
+        to values: inout [String: PartPackageValue]
+    ) {
+        let format = control.outputFormat ?? .hex
+        let includesOpacity = control.opacity == true
+
+        addColorValues(pair.light, reference: reference, control: control, includesOpacity: includesOpacity, to: &values)
+        addColorValues(pair.light, reference: "\(reference).light", control: control, includesOpacity: includesOpacity, to: &values)
+        addColorValues(pair.dark, reference: "\(reference).dark", control: control, includesOpacity: includesOpacity, to: &values)
+
+        values["\(reference).light"] = .string(pair.light.formatted(as: format, includesOpacity: includesOpacity))
+        values["\(reference).dark"] = .string(pair.dark.formatted(as: format, includesOpacity: includesOpacity))
+
+        // What the color filters read: both halves, so `lighten` moves the pair.
+        values["\(reference).__colorSource"] = .string(pair.text)
+        values["\(reference).__colorFormat"] = .string(format.rawValue)
+        values["\(reference).__colorOpacity"] = .boolean(includesOpacity)
+    }
+
+    /// One half on its own: its channels, and the source and format the filters
+    /// read, so `control.x.dark | lighten(10)` moves that half alone.
     private static func addColorValues(
         _ color: PartColorChannels,
         reference: String,
         control: PartPackageControl,
+        includesOpacity: Bool,
         to values: inout [String: PartPackageValue]
     ) {
         for (name, value) in color.derivedValues {
@@ -117,7 +145,7 @@ nonisolated enum PartPackageDerivedValueResolver {
         }
         values["\(reference).__colorSource"] = .string(color.hex(includesOpacity: true, includesHash: true))
         values["\(reference).__colorFormat"] = .string((control.outputFormat ?? .hex).rawValue)
-        values["\(reference).__colorOpacity"] = .boolean(control.opacity == true)
+        values["\(reference).__colorOpacity"] = .boolean(includesOpacity)
     }
 
     private static func addDateValues(
@@ -254,6 +282,113 @@ nonisolated struct PartDateValue {
     }
 }
 
+/// One color control's value: the same color on both appearances, or two
+/// different ones. A stored single color reads as a pair with equal halves, so
+/// yesterday's manifests and documents keep their meaning and only an edit that
+/// changes one side writes two different halves.
+nonisolated struct PartColorPair {
+    static let functionName = "light-dark("
+
+    let light: PartColorChannels
+    let dark: PartColorChannels
+
+    init(light: PartColorChannels, dark: PartColorChannels) {
+        self.light = light
+        self.dark = dark
+    }
+
+    init(_ color: PartColorChannels) {
+        self.init(light: color, dark: color)
+    }
+
+    /// Reads `#RRGGBB`, `#RRGGBBAA` or `light-dark(<color>, <color>)`.
+    init?(_ value: String) {
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.hasPrefix(Self.functionName), trimmed.hasSuffix(")") else {
+            guard let color = PartColorChannels(hex: trimmed) else { return nil }
+            self.init(color)
+            return
+        }
+        let body = trimmed.dropFirst(Self.functionName.count).dropLast()
+        guard let comma = Self.topLevelComma(in: body),
+              let light = PartColorChannels(hex: String(body[..<comma])),
+              let dark = PartColorChannels(hex: String(body[body.index(after: comma)...])) else { return nil }
+        self.init(light: light, dark: dark)
+    }
+
+    /// The stored spelling: plain hex halves, so the value stays readable and a
+    /// template can be written against it by hand.
+    var text: String {
+        Self.functionName + light.text + ", " + dark.text + ")"
+    }
+
+    func formatted(
+        as format: PartPackageControl.ColorOutputFormat,
+        includesOpacity: Bool
+    ) -> String {
+        // A fragment has no color function to wrap in `light-dark()`, so it
+        // describes the light half; the dark half is read as `control.x.dark`.
+        guard !format.isValueFragment else {
+            return light.formatted(as: format, includesOpacity: includesOpacity)
+        }
+        return Self.functionName
+            + light.formatted(as: format, includesOpacity: includesOpacity)
+            + ", "
+            + dark.formatted(as: format, includesOpacity: includesOpacity)
+            + ")"
+    }
+
+    func mixed(with other: PartColorPair, amount: Double) -> PartColorPair {
+        PartColorPair(
+            light: light.mixed(with: other.light, amount: amount),
+            dark: dark.mixed(with: other.dark, amount: amount)
+        )
+    }
+
+    func withAlpha(_ alpha: Double) -> PartColorPair {
+        PartColorPair(light: light.withAlpha(alpha), dark: dark.withAlpha(alpha))
+    }
+
+    func color(for appearance: SiteAppearance) -> PartColorChannels {
+        appearance == .dark ? dark : light
+    }
+
+    /// Puts a picked color into the half the Inspector is showing. A value that
+    /// is not a pair — a token resolved to hex, a hand-written literal — starts a
+    /// pair with that color on both sides.
+    func replacing(appearance: SiteAppearance, with color: PartColorChannels) -> PartColorPair {
+        appearance == .dark
+            ? PartColorPair(light: light, dark: color)
+            : PartColorPair(light: color, dark: dark)
+    }
+
+    /// The two halves exactly as written, trimmed — for checks that judge the
+    /// text rather than the color.
+    static func halves(in value: String) -> [String]? {
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.hasPrefix(functionName), trimmed.hasSuffix(")") else { return nil }
+        let body = trimmed.dropFirst(functionName.count).dropLast()
+        guard let comma = topLevelComma(in: body) else { return nil }
+        return [
+            String(body[..<comma]).trimmingCharacters(in: .whitespaces),
+            String(body[body.index(after: comma)...]).trimmingCharacters(in: .whitespaces)
+        ]
+    }
+
+    private static func topLevelComma(in body: Substring) -> Substring.Index? {
+        var depth = 0
+        for index in body.indices {
+            switch body[index] {
+            case "(": depth += 1
+            case ")": depth -= 1
+            case "," where depth == 0: return index
+            default: break
+            }
+        }
+        return nil
+    }
+}
+
 nonisolated struct PartColorChannels {
     let red: Int
     let green: Int
@@ -267,10 +402,15 @@ nonisolated struct PartColorChannels {
         self.alpha = min(max(alpha, 0), 1)
     }
 
+    /// `#rgb`, `#rgba`, `#rrggbb` or `#rrggbbaa` — the four CSS shorthands, so a
+    /// hand-written default reads whatever hex the author reached for.
     init?(hex: String) {
         let value = hex.trimmingCharacters(in: .whitespacesAndNewlines)
         guard value.hasPrefix("#") else { return nil }
-        let digits = String(value.dropFirst())
+        let written = String(value.dropFirst())
+        let digits = [3, 4].contains(written.count)
+            ? written.map { "\($0)\($0)" }.joined()
+            : written
         guard [6, 8].contains(digits.count), let rgba = UInt64(digits, radix: 16) else { return nil }
         let rgb = digits.count == 8 ? rgba >> 8 : rgba
         red = Int((rgb >> 16) & 0xFF)
@@ -341,6 +481,11 @@ nonisolated struct PartColorChannels {
     /// Prefer white at 3:1; this does not imply 4.5:1 normal-text compliance.
     var preferredContrastColor: String {
         contrastRatio(withLuminance: 1) >= 3 ? "#FFFFFF" : "#000000"
+    }
+
+    /// Hex as a pair stores it: alpha appears only when the color is not opaque.
+    var text: String {
+        hex(includesOpacity: alpha < 1, includesHash: true)
     }
 
     func hex(includesOpacity: Bool, includesHash: Bool) -> String {

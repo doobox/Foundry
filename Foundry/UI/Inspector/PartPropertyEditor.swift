@@ -970,17 +970,30 @@ struct PartPropertyEditor: View {
         )
     }
 
+    /// The well edits the half the canvas is showing: in the dark appearance a
+    /// pick changes the dark color and leaves the light one alone.
     private var colorBinding: Binding<Color> {
         Binding(
-            get: { Color(hex: displayPart.colorProperty(definition.key, theme: theme)) ?? .white },
+            get: {
+                let stored = displayPart.colorProperty(definition.key, theme: theme)
+                guard let pair = PartColorPair(stored) else { return Color(hex: stored) ?? .white }
+                return Color(hex: pair.color(for: appearance).text) ?? .white
+            },
             set: {
-                setProperty(.color(
-                    definition.control.allowsLiteralColorOpacity
-                        ? ($0.hexStringWithAlpha ?? "#FFFFFFFF")
-                        : ($0.hexString ?? "#FFFFFF")
-                ))
+                let picked = definition.control.allowsLiteralColorOpacity
+                    ? ($0.hexStringWithAlpha ?? "#FFFFFFFF")
+                    : ($0.hexString ?? "#FFFFFF")
+                setProperty(.color(colorPairValue(picked)))
             }
         )
+    }
+
+    /// Turns a picked hex into the stored pair, keeping the half the canvas is not showing.
+    private func colorPairValue(_ hex: String) -> String {
+        guard let color = PartColorChannels(hex: hex) else { return hex }
+        let current = PartColorPair(displayPart.colorProperty(definition.key, theme: theme))
+            ?? PartColorPair(color)
+        return current.replacing(appearance: appearance, with: color).text
     }
 
     private var booleanBinding: Binding<Bool> {
@@ -1640,6 +1653,7 @@ private struct InspectorControlArrayItem: View {
     @Binding var value: PartProperty.Value
     let element: PartPropertyControl
     let assets: [ProjectAsset]
+    @Environment(\.canvasAppearance) private var appearance
 
     @ViewBuilder
     var body: some View {
@@ -1816,13 +1830,22 @@ private struct InspectorControlArrayItem: View {
 
     private var colorBinding: Binding<Color> {
         Binding(
-            get: { Color(hex: value.stringValue) ?? .black },
+            get: {
+                guard let pair = PartColorPair(value.stringValue) else {
+                    return Color(hex: value.stringValue) ?? .black
+                }
+                return Color(hex: pair.color(for: appearance).text) ?? .black
+            },
             set: {
-                value = .color(
-                    element.allowsLiteralColorOpacity
-                        ? ($0.hexStringWithAlpha ?? "#000000FF")
-                        : ($0.hexString ?? "#000000")
-                )
+                let picked = element.allowsLiteralColorOpacity
+                    ? ($0.hexStringWithAlpha ?? "#000000FF")
+                    : ($0.hexString ?? "#000000")
+                guard let color = PartColorChannels(hex: picked) else {
+                    value = .color(picked)
+                    return
+                }
+                let current = PartColorPair(value.stringValue) ?? PartColorPair(color)
+                value = .color(current.replacing(appearance: appearance, with: color).text)
             }
         )
     }

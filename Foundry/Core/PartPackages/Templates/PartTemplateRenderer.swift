@@ -1007,15 +1007,24 @@ nonisolated enum PartTemplateRenderer {
         guard case .string(let source)? = context.allProperties["\(reference).__colorSource"],
               case .string(let formatName)? = context.allProperties["\(reference).__colorFormat"],
               let format = PartPackageControl.ColorOutputFormat(rawValue: formatName),
-              let color = PartColorChannels(hex: source) else { return nil }
+              let color = PartColorPair(source) else { return nil }
         let declaredOpacity = context.allProperties["\(reference).__colorOpacity"] == .boolean(true)
 
-        return applyColorFilters(filters, to: color, declaredOpacity: declaredOpacity, format: format, context: context)
+        return applyColorFilters(
+            filters,
+            to: color,
+            // A pair stays a pair and a single half stays a single color.
+            isPair: source.hasPrefix(PartColorPair.functionName),
+            declaredOpacity: declaredOpacity,
+            format: format,
+            context: context
+        )
     }
 
     private static func applyColorFilters(
         _ filters: [String],
-        to source: PartColorChannels,
+        to source: PartColorPair,
+        isPair: Bool,
         declaredOpacity: Bool,
         format: PartPackageControl.ColorOutputFormat,
         context: PartTemplateContext
@@ -1027,10 +1036,11 @@ nonisolated enum PartTemplateRenderer {
             guard let call = filterCall(filter) else { return nil }
             if ["lighten", "darken"].contains(call.name), call.arguments.count == 1,
                let amount = numericFilterArgument(call.arguments[0], context: context) {
-                let target = call.name == "lighten"
-                    ? PartColorChannels(red: 255, green: 255, blue: 255, alpha: color.alpha)
-                    : PartColorChannels(red: 0, green: 0, blue: 0, alpha: color.alpha)
-                color = color.mixed(with: target, amount: amount / 100)
+                let white = call.name == "lighten"
+                color = PartColorPair(
+                    light: color.light.mixed(with: target(white, alpha: color.light.alpha), amount: amount / 100),
+                    dark: color.dark.mixed(with: target(white, alpha: color.dark.alpha), amount: amount / 100)
+                )
                 continue
             }
             if call.name == "withAlpha", call.arguments.count == 1,
@@ -1041,14 +1051,21 @@ nonisolated enum PartTemplateRenderer {
             }
             if call.name == "mix", call.arguments.count == 2,
                let targetValue = colorFilterArgument(call.arguments[0], context: context),
-               let target = PartColorChannels(hex: targetValue),
+               let mixed = PartColorPair(targetValue),
                let amount = numericFilterArgument(call.arguments[1], context: context) {
-                color = color.mixed(with: target, amount: amount / 100)
+                color = color.mixed(with: mixed, amount: amount / 100)
                 continue
             }
             return nil
         }
-        return color.formatted(as: format, includesOpacity: includesOpacity)
+        return isPair
+            ? color.formatted(as: format, includesOpacity: includesOpacity)
+            : color.light.formatted(as: format, includesOpacity: includesOpacity)
+    }
+
+    /// The end of a lighten or darken: white or black, keeping each half's alpha.
+    private static func target(_ white: Bool, alpha: Double) -> PartColorChannels {
+        PartColorChannels(red: white ? 255 : 0, green: white ? 255 : 0, blue: white ? 255 : 0, alpha: alpha)
     }
 
     private static func filteredDate(
