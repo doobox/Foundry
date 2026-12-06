@@ -3344,6 +3344,68 @@ struct PartPackageTests {
         #expect(PartTemplateRenderer.render("{{ control.rgba | darken(25) }}", context: context) == "rgba(191, 38, 77, 0.502)")
     }
 
+    @Test @MainActor
+    func siteAndPageIdentityReachTemplatesResolved() throws {
+        let identifier = "com.example.identity" + UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
+        let template = #"<div class="{{ part.class }}" {{ part.attributes }}>{{ childArea("content") }}"#
+            + #"<span data-site="{{ site.title }}" data-suffix="{{ site.titleSuffix }}""#
+            + #" data-description="{{ site.description }}" data-logo="{{ site.logo }}""#
+            + #" data-logo-alt="{{ site.logoAlt }}" data-language="{{ site.language }}""#
+            + #" data-page="{{ page.title }}" data-slug="{{ page.slug }}""#
+            + #" data-page-language="{{ page.language }}""#
+            + #" data-page-description="{{ page.description }}"></span></div>"#
+        let url = try makePackage(
+            manifest: manifest(withInspectorEntries: "")
+                .replacingOccurrences(of: "com.example.card", with: identifier),
+            template: template
+        )
+        defer { try? FileManager.default.removeItem(at: url) }
+        PartRegistry.register(try PartPackageLoader.load(from: url))
+        defer { PartRegistry.unregisterPackage(identifier: identifier) }
+
+        let logo = ProjectAsset(
+            filename: "logo.png", mediaType: "image/png", byteCount: 4, contentDigest: "identity-logo"
+        )
+        let node = PartNode(type: .init(rawValue: identifier))
+        let home = Page(title: "Home", slug: "index", parts: [node])
+        let about = Page(
+            title: "About Acorn", slug: "about",
+            metadata: .init(description: "About the acorn."),
+            parts: [node], language: "de"
+        )
+        let site = Site(
+            name: "Acorn", language: "en", titleSuffix: " – Acorn",
+            defaultDescription: "A small site.",
+            logo: logo.reference, siteLogoAssets: [logo], logoAlt: "Acorn logo",
+            pages: [home, about], assetLibrary: []
+        )
+
+        // Canvas: the logo travels as the reference its web view resolves.
+        let canvas = HTMLPageRenderer(site: site).render(page: home, theme: site.theme)
+        #expect(canvas.contains(#"data-site="Acorn""#))
+        #expect(canvas.contains(#"data-suffix=" – Acorn""#))
+        #expect(canvas.contains(#"data-description="A small site.""#))
+        #expect(canvas.contains("data-logo=\"\(logo.reference)\""))
+        #expect(canvas.contains(#"data-logo-alt="Acorn logo""#))
+        #expect(canvas.contains(#"data-page="Home""#))
+        #expect(canvas.contains(#"data-slug="index""#))
+
+        // Nothing set on a page: the site's answers come through (option A).
+        #expect(canvas.contains(#"data-page-language="en""#))
+        #expect(canvas.contains(#"data-page-description="A small site.""#))
+
+        // Export: a published page names the logo's address, relative to itself.
+        let bundle = StaticSiteRenderer().render(site: site)
+        let root = try #require(bundle.file(at: "index.html")?.contents)
+        let nested = try #require(bundle.file(at: "about/index.html")?.contents)
+        #expect(root.contains(#"data-logo="./assets/site-logo/site-logo.png""#))
+        #expect(nested.contains(#"data-logo="../assets/site-logo/site-logo.png""#))
+        #expect(nested.contains(#"data-page="About Acorn""#))
+        #expect(nested.contains(#"data-slug="about""#))
+        #expect(nested.contains(#"data-page-language="de""#))
+        #expect(nested.contains(#"data-page-description="About the acorn.""#))
+    }
+
     @Test
     func dateControlsUseDateOnlyValuesPartsAndFormatting() throws {
         let json = """
