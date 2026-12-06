@@ -13,10 +13,14 @@ nonisolated struct StaticSiteRenderer: SiteRendering {
     private func navigationValues(for page: Page, in site: Site) -> [String: PartPackageValue] {
         navigationValuesCache.values(for: page.id) {
             let depth = Self.outputPath(for: page, in: site).split(separator: "/").count - 1
+            let rootPrefix = depth == 0 ? "./" : String(repeating: "../", count: depth)
+            // A published page names the logo's address, since a visitor's browser
+            // cannot resolve the reference the document stores.
+            let logo = site.siteLogoAssets.first.map { rootPrefix + site.publishedPath(for: $0) } ?? ""
             return PartNavigationTemplateValues.values(
                 site: site, currentPage: page,
-                rootPrefix: depth == 0 ? "./" : String(repeating: "../", count: depth)
-            )
+                rootPrefix: rootPrefix
+            ).merging(PartSiteTemplateValues.values(site: site, currentPage: page, logo: logo)) { current, _ in current }
         }
     }
 

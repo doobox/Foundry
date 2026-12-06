@@ -250,7 +250,10 @@ nonisolated struct HTMLPageRenderer: PageRendering {
         templateValuesCache.values(for: page.id) {
             let breakpointValues = PartBreakpointTemplateValues.values(screens: theme.screens)
             guard let site else { return breakpointValues }
+            // The canvas resolves a site asset through its reference, as it does
+            // for every image, so the logo travels as the reference it is stored as.
             return PartNavigationTemplateValues.values(site: site, currentPage: page)
+                .merging(PartSiteTemplateValues.values(site: site, currentPage: page, logo: site.logo)) { current, _ in current }
                 .merging(breakpointValues) { current, _ in current }
         }
     }

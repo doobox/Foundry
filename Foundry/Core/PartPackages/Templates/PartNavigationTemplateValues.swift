@@ -40,6 +40,40 @@ nonisolated enum PartBreakpointTemplateValues {
     }
 }
 
+/// The site's identity and the page's own place, as a template reads them.
+/// Everything here is already resolved: where a page may inherit a value from
+/// the site, the site's answer comes through, so a part writes one expression
+/// and never a fallback of its own. That is the same rule the document uses for
+/// `<html lang>` and `<meta name="description">`.
+nonisolated enum PartSiteTemplateValues {
+    /// `logo` is the address the calling renderer can use: the asset reference in
+    /// the canvas, where the web view resolves it, and a published path in an
+    /// export, where a visitor's browser has to.
+    static func values(
+        site: Site,
+        currentPage: Page,
+        logo: String
+    ) -> [String: PartPackageValue] {
+        [
+            "site.title": .string(site.name),
+            "site.description": .string(site.defaultDescription),
+            "site.titleSuffix": .string(site.titleSuffix),
+            "site.logo": .string(logo),
+            "site.logoAlt": .string(site.logoAlt),
+            "site.language": .string(site.language),
+            "page.title": .string(currentPage.title),
+            "page.slug": .string(currentPage.slug),
+            "page.language": .string(resolved(currentPage.language, fallback: site.language)),
+            "page.description": .string(resolved(currentPage.metadata.description, fallback: site.defaultDescription))
+        ]
+    }
+
+    private static func resolved(_ value: String?, fallback: String) -> String {
+        let trimmed = (value ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? fallback : trimmed
+    }
+}
+
 nonisolated enum PartNavigationTemplateValues {
     // Canvas uses its virtual root. Export supplies the path back to the
     // site's root so navigation remains portable to any deployment folder.
