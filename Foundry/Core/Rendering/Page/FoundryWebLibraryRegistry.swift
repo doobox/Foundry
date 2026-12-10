@@ -38,7 +38,7 @@ nonisolated enum FoundryWebLibraryRegistry {
     static let iconsIdentifier = "bootstrapIcons"
     static let iconsMajorVersion = 1
     static let nativeIconFontName = "bootstrap-icons"
-    static let bootstrapSourceCSS = resourceString(at: "bootstrap-6.0.0-alpha.1.min.css") ?? ""
+    static let bootstrapSourceCSS = resourceString(at: "bootstrap-6.0.0-alpha.2.min.css") ?? ""
 
     static let alpineRequirement = PartPackageLibraryRequirement(identifier: "alpine", majorVersion: 3)
     static let bootstrapRequirement = PartPackageLibraryRequirement(identifier: "bootstrap", majorVersion: 6)
@@ -197,7 +197,7 @@ nonisolated enum FoundryWebLibraryRegistry {
         return files
     }
 
-    static let bootstrapStylesheetPath = "files/libraries/bootstrap/bootstrap-6.0.0-alpha.1.min.css"
+    static let bootstrapStylesheetPath = "files/libraries/bootstrap/bootstrap-6.0.0-alpha.2.min.css"
 
     // Immutable vendor CSS is prepared once, independently of site/theme edits.
     private static let libraryStylesheets: [PartPackageLibraryRequirement: SiteExportFile] = {
@@ -233,7 +233,7 @@ nonisolated enum FoundryWebLibraryRegistry {
     private static func scriptResource(for requirement: PartPackageLibraryRequirement) -> String? {
         switch requirement {
         case alpineRequirement: "alpine.min.js"
-        case bootstrapRequirement: "bootstrap-6.0.0-alpha.1.bundle.min.js"
+        case bootstrapRequirement: "bootstrap-6.0.0-alpha.2.bundle.min.js"
         case gsapRequirement: "gsap.min.js"
         case glightboxRequirement: "glightbox.min.js"
         case gsapScrollTriggerRequirement: "ScrollTrigger.min.js"
@@ -243,7 +243,7 @@ nonisolated enum FoundryWebLibraryRegistry {
 
     private static func stylesheetResource(for requirement: PartPackageLibraryRequirement) -> String? {
         switch requirement {
-        case bootstrapRequirement: "bootstrap-6.0.0-alpha.1.min.css"
+        case bootstrapRequirement: "bootstrap-6.0.0-alpha.2.min.css"
         case iconRequirement: "bootstrap-icons.css"
         case glightboxRequirement: "glightbox.min.css"
         default: nil

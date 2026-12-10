@@ -47,7 +47,7 @@ struct HeadingTests {
             #expect(html.contains("data-foundry-") == false)
         }
         let css = try String(contentsOf: app.appending(path:
-            "Foundry/Resources/BuiltInLibraries.bundle/Contents/Resources/bootstrap-6.0.0-alpha.1.min.css"), encoding: .utf8)
+            "Foundry/Resources/BuiltInLibraries.bundle/Contents/Resources/bootstrap-6.0.0-alpha.2.min.css"), encoding: .utf8)
         html = html.replacingOccurrences(of: "</head>", with: "<style>\(css)</style></head>")
         let browser = BootstrapTokenBrowser()
         try await browser.load(html)
