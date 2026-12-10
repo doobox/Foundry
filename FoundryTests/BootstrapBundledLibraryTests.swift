@@ -5,9 +5,9 @@ import Testing
 
 /// Pin the official Bootstrap CSS and JavaScript.
 struct BootstrapBundledLibraryTests {
-    private static let version = "6.0.0-alpha.1"
-    private static let cssChecksum = "678508b198d9b1b8877e338f419fdada00024be2bcc638a539dd724856095112"
-    private static let javaScriptChecksum = "47ea447f46e288dd9d3e83147b7ba539c6df5192c047b8f91739cd56a5721148"
+    private static let version = "6.0.0-alpha.2"
+    private static let cssChecksum = "d0120ad0f5c4dbe2d4d9b2728746c47b035116ba0570c6688cd798d9deaa4304"
+    private static let javaScriptChecksum = "a7d7603683cab1987b00eba0b4ed9a16c4873ec238b190c7022b39f3743f31b2"
 
     private func sha256(_ data: Data) -> String {
         SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
@@ -74,12 +74,16 @@ struct BootstrapBundledLibraryTests {
     }
 
     @Test func foundryAdditionsAreEmittedSeparately() {
+        // The standard typography and wrapping variants are the same for every project, so they are the page's
+        // shared CSS - only a custom size belongs in the theme's own stylesheet.
+        let sharedCSS = BootstrapUtilityExtensionsCSS.sharedCSS
+        #expect(sharedCSS.contains(".md\\:fs-lg{font-size:var(--bs-font-size-lg)}"))
+        #expect(sharedCSS.contains(".md\\:text-lg{font-size:var(--bs-font-size-lg);line-height:var(--bs-line-height-lg)}"))
+        #expect(sharedCSS.contains(".\\32 xl\\:fw-bold{font-weight:var(--bs-font-weight-bold)}"))
+        #expect(sharedCSS.contains(".text-truncate{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-wrap:nowrap}"))
+        #expect(sharedCSS.contains("@media (width >= 768px){") && sharedCSS.contains(".md\\:text-wrap{overflow:visible;text-overflow:clip;white-space:normal;text-wrap:wrap}"))
+
         let themeCSS = BootstrapThemeCSS.render(theme: .standard)
-        #expect(themeCSS.contains(".md\\:fs-lg{font-size:var(--bs-font-size-lg)}"))
-        #expect(themeCSS.contains(".md\\:text-lg{font-size:var(--bs-font-size-lg);line-height:var(--bs-line-height-lg)}"))
-        #expect(themeCSS.contains(".\\32 xl\\:fw-bold{font-weight:var(--bs-font-weight-bold)}"))
-        #expect(themeCSS.contains(".text-truncate{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-wrap:nowrap}"))
-        #expect(themeCSS.contains("@media (width >= 768px){") && themeCSS.contains(".md\\:text-wrap{overflow:visible;text-overflow:clip;white-space:normal;text-wrap:wrap}"))
         // The default theme stops at large, so containers hold at 960px above it.
         #expect(themeCSS.contains("@layer layout{@media (width >= 1280px){.container,.sm\\:container,.md\\:container,.lg\\:container,.xl\\:container{max-width:960px}}@media (width >= 1536px){.container,.sm\\:container,.md\\:container,.lg\\:container,.xl\\:container,.\\32 xl\\:container{max-width:960px}}}"))
         // Bootstrap's own spacing utilities are only re-emitted for sites with custom spacers.

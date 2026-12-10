@@ -6871,10 +6871,10 @@ struct PartPackageTests {
         let document = try #require(bundle.file(at: "index.html")?.contents)
         let stylesheet = try #require(bundle.file(at: "files/site.css")?.contents)
         let script = try #require(bundle.file(
-            at: "files/libraries/bootstrap/bootstrap-6.0.0-alpha.1.bundle.min.js"
+            at: "files/libraries/bootstrap/bootstrap-6.0.0-alpha.2.bundle.min.js"
         )?.contents)
         #expect(document.contains(
-            "<script type=\"module\" src=\"files/libraries/bootstrap/bootstrap-6.0.0-alpha.1.bundle.min.js"
+            "<script type=\"module\" src=\"files/libraries/bootstrap/bootstrap-6.0.0-alpha.2.bundle.min.js"
         ))
         #expect(stylesheet.contains("--bs-primary-base"))
         #expect(script.contains("export{"))

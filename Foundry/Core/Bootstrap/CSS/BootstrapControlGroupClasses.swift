@@ -106,6 +106,6 @@ nonisolated enum BootstrapControlGroupClasses {
         guard let number = value.numberValue, number.isFinite else { return nil }
         let amount = Int(min(100, max(0, number)).rounded())
         guard amount < 100 else { return nil }
-        return amount > 0 && amount % 10 == 0 ? "fg-\(amount)" : "fg-opacity--\(amount)"
+        return amount > 0 && amount % 10 == 0 ? "fg-opacity-\(amount)" : "fg-opacity--\(amount)"
     }
 }

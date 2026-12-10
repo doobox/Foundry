@@ -21,7 +21,7 @@ struct AppearanceSwitcherPartTests {
         #expect(html.contains("{{") == false)
         let css = bundle.files.filter { $0.path.hasSuffix(".css") }.map(\.contents).joined(separator: "\n")
         let js = try #require(bundle.file(at: "files/page.js")?.contents)
-        let bootstrap = try #require(bundle.files.first { $0.path.hasSuffix("bootstrap-6.0.0-alpha.1.bundle.min.js") }?.contents)
+        let bootstrap = try #require(bundle.files.first { $0.path.hasSuffix("bootstrap-6.0.0-alpha.2.bundle.min.js") }?.contents)
         html = html.replacingOccurrences(of: "</head>", with: "<style>\(css)</style></head>")
         html = html.replacingOccurrences(of: "</body>", with: "<script type=\"module\">\(bootstrap)</script><script>\(js)</script></body>")
         let browser = BootstrapTokenBrowser()
