@@ -94,7 +94,9 @@ nonisolated enum PartColourPurpose: String, Sendable {
                 let rule = ".\(opacityClass){color:\(color)}.\(opacityClass):is(:hover,:focus-visible){color:color-mix(in oklch,var(--bs-\(hover)) \(amount)%,transparent)}"
                 return (opacityClass, color, "@layer utilities{\(rule)}")
             }
-            let opacityClass = prefix + (amount > 0 && amount % 10 == 0 ? "-\(amount)" : "-opacity--\(amount)")
+            // Bootstrap 6 alpha.2 names every opacity family `<prefix>-opacity-<amount>`. The `-opacity--` form is
+            // Foundry's own, for the values Bootstrap does not generate - and `extra` below draws those itself.
+            let opacityClass = prefix + (amount > 0 && amount % 10 == 0 ? "-opacity-\(amount)" : "-opacity--\(amount)")
             let extra = amount > 0 && amount % 10 == 0 && css.isEmpty && !forceCSS ? "" : ".\(opacityClass).\(opacityClass){\(self == .background ? "background-color:color-mix(in oklch,var(--bs-bg) \(amount)%,transparent)" : self == .border ? "border-color:color-mix(in oklch,var(--bs-bc) \(amount)%,transparent)" : "color:color-mix(in oklch,var(--bs-fg) \(amount)%,transparent)")}"
             return (className + " " + opacityClass, color, css + (extra.isEmpty ? "" : "@layer utilities{\(extra)}"))
         }

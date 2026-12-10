@@ -1,7 +1,7 @@
 #!/bin/sh
 # Copies an official Bootstrap release into Foundry's built-in libraries bundle.
 #
-# Usage: tools/bootstrap/update.sh 6.0.0-alpha.1
+# Usage: tools/bootstrap/update.sh 6.0.0-alpha.2
 #
 # This updates the bundled assets. The npm tarball is fetched, its untouched
 # dist CSS, source map and JS bundle are copied under versioned names, and the

@@ -48,7 +48,7 @@ struct BootstrapColorCSSTests {
         #expect(requirements.first == FoundryWebLibraryRegistry.bootstrapRequirement)
         #expect(FoundryWebLibraryRegistry.canvasCSS(for: []).contains("--bs-primary-base"))
         #expect(FoundryWebLibraryRegistry.exportScripts(for: [], prefix: "files/libraries", placement: .beforePage)
-            .contains { $0.isModule && $0.path.contains("bootstrap-6.0.0-alpha.1.bundle.min.js") })
+            .contains { $0.isModule && $0.path.contains("bootstrap-6.0.0-alpha.2.bundle.min.js") })
     }
 
     @Test func bootstrapIconsAreAvailableWithoutPartDependencies() throws {

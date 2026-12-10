@@ -23,7 +23,7 @@ struct MarkdownTests {
         }
         let app = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        let css = try String(contentsOf: app.appending(path: "Foundry/Resources/BuiltInLibraries.bundle/Contents/Resources/bootstrap-6.0.0-alpha.1.min.css"), encoding: .utf8)
+        let css = try String(contentsOf: app.appending(path: "Foundry/Resources/BuiltInLibraries.bundle/Contents/Resources/bootstrap-6.0.0-alpha.2.min.css"), encoding: .utf8)
         html = html.replacingOccurrences(of: "</head>", with: "<style>\(css)</style></head>")
         let browser = BootstrapTokenBrowser()
         try await browser.load(html)

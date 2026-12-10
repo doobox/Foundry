@@ -1,6 +1,6 @@
 import Foundation
 
-/// Bootstrap 6 alpha.1 spacing utility definitions, emitted without runtime Sass.
+/// Bootstrap 6 spacing utility definitions, emitted without runtime Sass.
 /// Only previously saved project-specific custom spacers need runtime CSS.
 /// Native steps 0–12 come from the official Bootstrap stylesheet.
 nonisolated enum BootstrapSpacingCSS {
