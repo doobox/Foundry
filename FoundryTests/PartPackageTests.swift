@@ -5630,6 +5630,7 @@ struct PartPackageTests {
         #expect(property.noteTitle == "About this setting")
         #expect(property.noteBody == "Helpful guidance.")
         #expect(property.noteSystemImage == "info.circle")
+        #expect(!property.noteInset)
         #expect(property.label.isEmpty)
         #expect(property.subtitles.isEmpty)
         #expect(!property.responsive)
@@ -5674,6 +5675,73 @@ struct PartPackageTests {
             $0.location == "manifest.json:inspector[0]:body" &&
                 $0.message == "A body string is required."
         })
+    }
+
+    @Test
+    func noteInsetPlacesTheNoteInTheValueColumn() throws {
+        let item = """
+        {
+            "id" : "guidance",
+            "type" : "note",
+            "body" : "Helpful guidance.",
+            "inset" : true
+        }
+        """
+        let data = Data(manifest(withInspectorEntries: item).utf8)
+        #expect(try PartPackageManifestSchema.diagnostics(for: data).isEmpty)
+
+        let decoded = try JSONDecoder().decode(PartPackageManifest.self, from: data)
+        let property = try #require(decoded.resolvedProperties.first)
+        #expect(property.noteInset)
+
+        let reencoded = try JSONEncoder().encode(decoded)
+        let roundTripped = try JSONDecoder().decode(PartPackageManifest.self, from: reencoded)
+        #expect(roundTripped.resolvedProperties.first?.noteInset == true)
+
+        let nonBoolean = """
+        {
+            "id" : "guidance",
+            "type" : "note",
+            "body" : "Helpful guidance.",
+            "inset" : "yes"
+        }
+        """
+        let nonBooleanDiagnostics = try PartPackageManifestSchema.diagnostics(
+            for: Data(manifest(withInspectorEntries: nonBoolean).utf8)
+        )
+        #expect(nonBooleanDiagnostics.contains {
+            $0.location == "manifest.json:inspector[0]:inset" && $0.severity == .error
+        })
+
+        let otherControl = """
+        {
+            "id" : "title",
+            "type" : "text",
+            "label" : "Title",
+            "defaults" : {"xs" : ""},
+            "inset" : true
+        }
+        """
+        let otherDiagnostics = try PartPackageManifestSchema.diagnostics(
+            for: Data(manifest(withInspectorEntries: otherControl).utf8)
+        )
+        #expect(otherDiagnostics.contains {
+            $0.location == "manifest.json:inspector[0]:inset" && $0.severity == .error
+        })
+
+        let url = try makePackage(
+            manifest: manifest(withInspectorEntries: item),
+            template: "<div class=\"{{ part.class }}\" {{ part.attributes }}>{{ childArea(\"content\") }}</div>"
+        )
+        defer { try? FileManager.default.removeItem(at: url) }
+        let package = try PartPackageLoader.load(from: url)
+        let definition = try #require(PartPackageAdapter.definition(from: package).properties.first { $0.key.rawValue == "guidance" })
+        guard case .note(let systemImage, let inset) = definition.control else {
+            Issue.record("Expected a note control")
+            return
+        }
+        #expect(systemImage == nil)
+        #expect(inset)
     }
 
     @Test

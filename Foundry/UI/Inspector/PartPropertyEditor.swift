@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 
 struct PartPropertyEditor: View {
     @Environment(\.canvasAppearance) private var appearance
+    @Environment(\.inspectorLabelWidth) private var labelWidth
     @State private var videoPosterTask: Task<Void, Never>?
     @State private var generatedVideoPoster: NSImage?
     @State private var isAnalysingVideo = false
@@ -184,12 +185,21 @@ struct PartPropertyEditor: View {
                 indicator: responsiveIndicator,
                 value: dateBinding
             )
-        case .note(let systemImage):
-            NotePartControl(
+        case .note(let systemImage, let inset):
+            let note = NotePartControl(
                 title: definition.label.isEmpty ? nil : definition.label,
                 text: definition.subtitle ?? "",
                 systemImage: systemImage
             )
+            if inset {
+                // An inset note lines up with the value column. A note is a group of its
+                // own in the Inspector grid, so it has no control to size that column;
+                // it spans the row and takes the label column as leading padding instead.
+                note
+                    .padding(.leading, InspectorMetrics.clampedLabelWidth(labelWidth) + InspectorMetrics.columnSpacing)
+            } else {
+                note
+            }
         case .button(let icon, let text, let activeIcon, let activeText):
             ButtonPartControl(
                 label: definition.label,

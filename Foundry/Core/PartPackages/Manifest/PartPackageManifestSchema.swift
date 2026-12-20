@@ -32,7 +32,7 @@ nonisolated enum PartPackageManifestSchema {
     ]
     private static let iconKeys: Set<String> = ["file", "symbol"]
     private static let propertyKeys: Set<String> = [
-        "id", "label", "title", "body", "systemImage", "defaults", "responsive", "subtitle", "buttonText", "units", "noneValue", "tooltip", "linked", "axis",
+        "id", "label", "title", "body", "systemImage", "inset", "defaults", "responsive", "subtitle", "buttonText", "units", "noneValue", "tooltip", "linked", "axis",
         "type", "font", "showsFamily", "showsWeight", "showsStyle", "showsSize", "minimum", "maximum", "step", "options", "themeValues", "allowsCustom", "opacity", "outputFormat",
         "count", "ticks", "editableValue", "tickLabels", "valueLabels", "minimumLabel", "maximumLabel", "neutralValue", "trueValue", "falseValue", "colourSections", "omitColourSections",
         "buttonIcon", "activeButtonText", "activeButtonIcon", "selectionMode", "fontSize", "argument1", "argument2", "operation", "round", "absoluteURL", "presentation", "visibleWhen", "outputWhenHidden", "alt", "focalPoint", "renditions", "accepts", "pickerItems", "initial", "containment", "height", "controls", "itemLabel"
@@ -119,7 +119,7 @@ nonisolated enum PartPackageManifestSchema {
         switch type {
         case .divider: return ["type", "id", "visibleWhen"].contains(key)
         case .spacer: return ["type", "id", "height", "visibleWhen"].contains(key)
-        case .note: return ["type", "id", "title", "body", "systemImage", "visibleWhen"].contains(key)
+        case .note: return ["type", "id", "title", "body", "systemImage", "inset", "visibleWhen"].contains(key)
         case .childPicker:
             return ["type", "id", "label", "tooltip", "visibleWhen", "buttonText", "buttonIcon", "accepts", "pickerItems", "initial", "minimum", "maximum", "containment"].contains(key)
         case .collection:
@@ -1187,7 +1187,7 @@ nonisolated enum PartPackageManifestSchema {
             ))
         }
         if type == .note {
-            let supportedKeys: Set<String> = ["type", "id", "title", "body", "systemImage", "visibleWhen"]
+            let supportedKeys: Set<String> = ["type", "id", "title", "body", "systemImage", "inset", "visibleWhen"]
             for key in property.keys where !supportedKeys.contains(key) {
                 diagnostics.append(.init(
                     severity: .error,
@@ -1198,8 +1198,9 @@ nonisolated enum PartPackageManifestSchema {
             optionalString("title", in: property, location: location, into: &diagnostics)
             requireString("body", in: property, location: location, into: &diagnostics)
             optionalString("systemImage", in: property, location: location, into: &diagnostics)
+            optionalBoolean("inset", in: property, location: location, into: &diagnostics)
         } else {
-            for key in ["title", "body", "systemImage"] where property[key] != nil {
+            for key in ["title", "body", "systemImage", "inset"] where property[key] != nil {
                 diagnostics.append(.init(
                     severity: .error,
                     location: "\(location):\(key)",
