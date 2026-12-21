@@ -1930,6 +1930,7 @@ struct StructurePanel: View {
     let insertGlobalPart: (UUID, PartPlacement) -> Bool
     let duplicatePart: () -> Void
     let copyPart: () -> Void
+    let cutPart: () -> Void
     let pastePart: () -> Void
     let movePart: (Int) -> Void
     let outdentPart: () -> Void
@@ -1965,6 +1966,7 @@ struct StructurePanel: View {
                     insertGlobalPart: insertGlobalPart,
                     duplicatePart: duplicatePart,
                     copyPart: copyPart,
+                    cutPart: cutPart,
                     pastePart: pastePart,
                     canPastePart: canPastePart,
                     saveAsReusablePart: {

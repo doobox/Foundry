@@ -78,9 +78,11 @@ nonisolated struct CanvasMessage: Codable, Equatable, Sendable {
         case clearSelection
         case selectPart
         case selectPrimitive
+        case selectAllParts
         case deleteParts
         case duplicateParts
         case copyParts
+        case cutParts
         case pasteParts
         case insertPart
         case insertReusablePart
@@ -154,8 +156,17 @@ nonisolated struct CanvasMessage: Codable, Equatable, Sendable {
             partID != nil && partIDs == nil && extendsSelection == nil && partType == nil &&
                 reusableDefinitionID == nil && globalDefinitionID == nil && isGlobalLinked == nil && placement == nil &&
                 propertyKey != nil && propertyValue == nil && hasNoAssetPayload
-        case .deleteParts, .duplicateParts, .copyParts, .pasteParts:
+        case .selectAllParts:
+            partID == nil && partIDs == nil && extendsSelection == nil && partType == nil &&
+                reusableDefinitionID == nil && globalDefinitionID == nil && isGlobalLinked == nil && placement == nil &&
+                propertyKey == nil && propertyValue == nil && hasNoAssetPayload
+        case .deleteParts, .duplicateParts, .copyParts, .cutParts:
             partID == nil && partIDs?.isEmpty == false && extendsSelection == nil && partType == nil &&
+                reusableDefinitionID == nil && globalDefinitionID == nil && isGlobalLinked == nil && placement == nil &&
+                propertyKey == nil && propertyValue == nil && hasNoAssetPayload
+        case .pasteParts:
+            // A paste without a selection targets the end of the page, so partIDs may be empty.
+            partID == nil && extendsSelection == nil && partType == nil &&
                 reusableDefinitionID == nil && globalDefinitionID == nil && isGlobalLinked == nil && placement == nil &&
                 propertyKey == nil && propertyValue == nil && hasNoAssetPayload
         case .insertPart:

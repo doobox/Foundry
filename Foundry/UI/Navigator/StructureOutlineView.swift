@@ -19,6 +19,7 @@ struct StructureOutlineView: NSViewRepresentable {
     let insertGlobalPart: (UUID, PartPlacement) -> Bool
     let duplicatePart: () -> Void
     let copyPart: () -> Void
+    let cutPart: () -> Void
     let pastePart: () -> Void
     let canPastePart: Bool
     let saveAsReusablePart: (String) -> Void
@@ -38,6 +39,8 @@ struct StructureOutlineView: NSViewRepresentable {
         let column = NSTableColumn(identifier: .partColumn)
         let outlineView = StructureNativeOutlineView()
         outlineView.handleKeyEvent = context.coordinator.handleKeyEvent
+        outlineView.validatesEditCommand = context.coordinator.validatesEditCommand
+        outlineView.performsEditCommand = context.coordinator.performsEditCommand
         outlineView.addTableColumn(column)
         outlineView.outlineTableColumn = column
         outlineView.headerView = nil
@@ -213,7 +216,24 @@ struct StructureOutlineView: NSViewRepresentable {
             menu.autoenablesItems = false
             guard let outlineView else { return }
             let row = outlineView.clickedRow >= 0 ? outlineView.clickedRow : outlineView.selectedRow
-            guard row >= 0, let item = outlineView.item(atRow: row) as? Item else { return }
+            guard row >= 0, let rowItem = outlineView.item(atRow: row) else { return }
+            if rowItem is PageRootItem {
+                // An empty page shows only its page row, so Paste lives here.
+                outlineView.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+                parent.selectedPartIDs = []
+                parent.primarySelectedPartID = nil
+                parent.isPageSelected = true
+                let paste = NSMenuItem(
+                    title: "Paste",
+                    action: #selector(pasteOnPageFromContextMenu(_:)),
+                    keyEquivalent: "v"
+                )
+                paste.target = self
+                paste.isEnabled = parent.canPastePart
+                menu.addItem(paste)
+                return
+            }
+            guard let item = rowItem as? Item else { return }
             selectForContextAction(item)
             let generatedMenu = contextMenu(for: item)
             for menuItem in generatedMenu.items {
@@ -273,6 +293,9 @@ struct StructureOutlineView: NSViewRepresentable {
             let duplicate = menuItem("Duplicate", action: #selector(duplicateFromContextMenu(_:)), item: item, key: "d")
             duplicate.isEnabled = canDuplicateSelection
             menu.addItem(duplicate)
+            let cut = menuItem("Cut", action: #selector(cutFromContextMenu(_:)), item: item, key: "x")
+            cut.isEnabled = canDeleteSelection
+            menu.addItem(cut)
             menu.addItem(menuItem("Copy", action: #selector(copyFromContextMenu(_:)), item: item, key: "c"))
             let pasteItem = menuItem("Paste", action: #selector(pasteFromContextMenu(_:)), item: item, key: "v")
             pasteItem.isEnabled = parent.canPastePart
@@ -287,6 +310,15 @@ struct StructureOutlineView: NSViewRepresentable {
             menu.addItem(saveGlobal)
             menu.addItem(.separator())
             let movement = movementAvailability(for: item, isSingleSelection: isSingleSelection)
+            let selectParentItem = menuItem(
+                "Select Parent",
+                action: #selector(selectParentFromContextMenu(_:)),
+                item: item,
+                key: String(Character(UnicodeScalar(NSUpArrowFunctionKey)!)),
+                modifiers: [.command]
+            )
+            selectParentItem.isEnabled = isSingleSelection && item.parent != nil
+            menu.addItem(selectParentItem)
             let moveUp = menuItem("Move Up", action: #selector(moveUpFromContextMenu(_:)), item: item, key: String(Character(UnicodeScalar(NSUpArrowFunctionKey)!)), modifiers: [.command, .option])
             let moveDown = menuItem("Move Down", action: #selector(moveDownFromContextMenu(_:)), item: item, key: String(Character(UnicodeScalar(NSDownArrowFunctionKey)!)), modifiers: [.command, .option])
             let outdent = menuItem("Move Out of Section", action: #selector(outdentFromContextMenu(_:)), item: item, key: String(Character(UnicodeScalar(NSLeftArrowFunctionKey)!)), modifiers: [.command, .option])
@@ -308,6 +340,47 @@ struct StructureOutlineView: NSViewRepresentable {
                   parent.selectedPartIDs.count == 1,
                   let source = parent.page.parts.node(withID: id) else { return false }
             return parent.page.parts.accepts(source, at: .after(id))
+        }
+
+        func validatesEditCommand(_ action: Selector) -> Bool {
+            switch action {
+            case Selector(("cut:")), Selector(("delete:")):
+                return canDeleteSelection
+            case Selector(("copy:")):
+                return !parent.selectedPartIDs.isEmpty
+            case Selector(("paste:")):
+                return parent.canPastePart
+            case Selector(("selectAll:")):
+                return !parent.page.parts.isEmpty
+            default:
+                return false
+            }
+        }
+
+        func performsEditCommand(_ action: Selector) {
+            guard validatesEditCommand(action) else { return }
+            switch action {
+            case Selector(("cut:")):
+                parent.cutPart()
+            case Selector(("copy:")):
+                parent.copyPart()
+            case Selector(("paste:")):
+                parent.pastePart()
+            case Selector(("delete:")):
+                parent.deletePart()
+            case Selector(("selectAll:")):
+                selectAllParts()
+            default:
+                break
+            }
+        }
+
+        private func selectAllParts() {
+            let partIDs = parent.page.parts.map(\.id)
+            guard !partIDs.isEmpty else { return }
+            parent.isPageSelected = false
+            parent.selectedPartIDs = Set(partIDs)
+            parent.primarySelectedPartID = partIDs.first
         }
 
         private var canDeleteSelection: Bool {
@@ -426,11 +499,13 @@ struct StructureOutlineView: NSViewRepresentable {
             let character = event.charactersIgnoringModifiers?.lowercased()
 
             if modifiers == .command {
+                // Cut, copy and paste are the Edit menu's responder actions; duplicate has no menu item.
                 switch character {
                 case "d" where canDuplicateSelection: parent.duplicatePart(); return true
-                case "c" where !parent.selectedPartIDs.isEmpty: parent.copyPart(); return true
-                case "v" where parent.canPastePart: parent.pastePart(); return true
                 default: break
+                }
+                if event.keyCode == 126, let item = primarySelectedItem {
+                    return selectParent(of: item)
                 }
             }
 
@@ -492,12 +567,26 @@ struct StructureOutlineView: NSViewRepresentable {
             perform(sender, action: parent.duplicatePart)
         }
 
+        @objc private func selectParentFromContextMenu(_ sender: NSMenuItem) {
+            guard let item = contextItem(from: sender) else { return }
+            selectParent(of: item)
+        }
+
         @objc private func copyFromContextMenu(_ sender: NSMenuItem) {
             perform(sender, action: parent.copyPart)
         }
 
+        @objc private func cutFromContextMenu(_ sender: NSMenuItem) {
+            perform(sender, action: parent.cutPart)
+        }
+
         @objc private func pasteFromContextMenu(_ sender: NSMenuItem) {
             perform(sender, action: parent.pastePart)
+        }
+
+        @objc private func pasteOnPageFromContextMenu(_ sender: NSMenuItem) {
+            guard sender.isEnabled else { return }
+            parent.pastePart()
         }
 
         @objc private func saveReusableFromContextMenu(_ sender: NSMenuItem) {
@@ -620,6 +709,23 @@ struct StructureOutlineView: NSViewRepresentable {
             outlineView.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
             parent.selectedPartIDs = [item.id]
             parent.primarySelectedPartID = item.id
+        }
+
+        private var primarySelectedItem: Item? {
+            parent.primarySelectedPartID.flatMap { itemsByID[$0] }
+        }
+
+        @discardableResult
+        private func selectParent(of item: Item) -> Bool {
+            guard let outlineView, let parentItem = item.parent else { return false }
+            let row = outlineView.row(forItem: parentItem)
+            guard row >= 0 else { return false }
+            outlineView.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+            outlineView.scrollRowToVisible(row)
+            parent.isPageSelected = false
+            parent.selectedPartIDs = [parentItem.id]
+            parent.primarySelectedPartID = parentItem.id
+            return true
         }
 
         func controlTextDidEndEditing(_ notification: Notification) {
@@ -1055,6 +1161,8 @@ struct StructureOutlineView: NSViewRepresentable {
 
 private final class StructureNativeOutlineView: NSOutlineView {
     var handleKeyEvent: ((NSEvent) -> Bool)?
+    var validatesEditCommand: ((Selector) -> Bool)?
+    var performsEditCommand: ((Selector) -> Void)?
 
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
@@ -1064,6 +1172,32 @@ private final class StructureNativeOutlineView: NSOutlineView {
     override func keyDown(with event: NSEvent) {
         if handleKeyEvent?(event) == true { return }
         super.keyDown(with: event)
+    }
+
+    // The Edit menu's cut:, copy:, paste: and delete: reach the first responder.
+    override func validateUserInterfaceItem(_ item: NSValidatedUserInterfaceItem) -> Bool {
+        if let action = item.action, validatesEditCommand?(action) == true { return true }
+        return super.validateUserInterfaceItem(item)
+    }
+
+    @objc func cut(_ sender: Any?) {
+        performsEditCommand?(Selector(("cut:")))
+    }
+
+    @objc func copy(_ sender: Any?) {
+        performsEditCommand?(Selector(("copy:")))
+    }
+
+    @objc func paste(_ sender: Any?) {
+        performsEditCommand?(Selector(("paste:")))
+    }
+
+    @objc func delete(_ sender: Any?) {
+        performsEditCommand?(Selector(("delete:")))
+    }
+
+    override func selectAll(_ sender: Any?) {
+        performsEditCommand?(Selector(("selectAll:")))
     }
 }
 

@@ -456,6 +456,7 @@ struct ContentView: View {
                 insertGlobalPart: insertGlobalPartFromLibrary,
                 duplicatePart: duplicatePart,
                 copyPart: copyPart,
+                cutPart: cutPart,
                 pastePart: pastePart,
                 movePart: movePart,
                 outdentPart: outdentPart,
@@ -1048,6 +1049,8 @@ struct ContentView: View {
                 selectedPartIDs = [partID]
                 selectedPartID = partID
             }
+        case .selectAllParts:
+            selectAllParts()
         case .selectPrimitive:
             guard let partID = message.partID,
                   let propertyKey = message.propertyKey,
@@ -1068,8 +1071,17 @@ struct ContentView: View {
         case .copyParts:
             guard selectCanvasParts(message.partIDs, on: page) else { return }
             copyPart()
-        case .pasteParts:
+        case .cutParts:
             guard selectCanvasParts(message.partIDs, on: page) else { return }
+            cutPart()
+        case .pasteParts:
+            if let partIDs = message.partIDs, !partIDs.isEmpty {
+                guard selectCanvasParts(partIDs, on: page) else { return }
+            } else {
+                selectedPrimitive = nil
+                selectedPartIDs = []
+                selectedPartID = nil
+            }
             pastePart()
         case .insertPart:
             guard let type = message.partType,
@@ -1336,6 +1348,17 @@ struct ContentView: View {
         }
     }
 
+    private func selectAllParts() {
+        guard let page = selectedPage, !page.parts.isEmpty else { return }
+        let partIDs = page.parts.map(\.id)
+        selectedPrimitive = nil
+        selectedLibraryPartType = nil
+        selectedTemplateNodeID = nil
+        selectedGlobalNodeID = nil
+        selectedPartIDs = Set(partIDs)
+        selectedPartID = partIDs.first
+    }
+
     @discardableResult
     private func selectCanvasParts(_ partIDs: [UUID]?, on page: Page) -> Bool {
         guard let partIDs, !partIDs.isEmpty,
@@ -1388,6 +1411,8 @@ struct ContentView: View {
             duplicatePart()
         case .copy:
             copyPart()
+        case .cut:
+            cutPart()
         case .paste:
             pastePart()
         case .saveReusable:
@@ -1402,6 +1427,11 @@ struct ContentView: View {
             editor.explodeGlobalPart(partID: partID)
         case .customizeLayoutItem:
             customizeLayoutItem(partID)
+        case .selectParent:
+            guard let page = selectedPage,
+                  let parentID = page.parts.ancestorIDs(of: partID).last else { return }
+            selectedPartIDs = [parentID]
+            selectedPartID = parentID
         case .moveUp:
             movePart(-1)
         case .moveDown:
@@ -2177,6 +2207,18 @@ struct ContentView: View {
         copiedParts = topLevelSelectedPartIDs.compactMap {
             selectedPage.parts.node(withID: $0)
         }
+    }
+
+    private func cutPart() {
+        guard let page = selectedPage else { return }
+        let partIDs = topLevelSelectedPartIDs
+        let sources = partIDs.compactMap { page.parts.node(withID: $0) }
+        guard !partIDs.isEmpty, sources.count == partIDs.count,
+              editor.canRemoveParts(ids: partIDs) else { return }
+        copiedParts = sources
+        editor.removeParts(ids: partIDs, actionName: partIDs.count == 1 ? "Cut Part" : "Cut Parts")
+        selectedPartIDs = []
+        selectedPartID = nil
     }
 
     private func pastePart() {
