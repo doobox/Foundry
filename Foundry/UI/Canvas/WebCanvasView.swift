@@ -132,6 +132,7 @@ nonisolated enum CanvasContextMenuAction: String, Sendable {
     case clearImage
     case duplicate
     case copy
+    case cut
     case paste
     case saveReusable
     case saveGlobal
@@ -139,6 +140,7 @@ nonisolated enum CanvasContextMenuAction: String, Sendable {
     case relinkGlobal
     case explodeGlobal
     case customizeLayoutItem
+    case selectParent
     case moveUp
     case moveDown
     case outdent
@@ -230,6 +232,35 @@ final class CanvasWebView: WKWebView {
         }
         super.willOpenMenu(menu, with: event)
     }
+
+    // The Edit menu's cut:, copy:, paste: and delete: reach the first responder.
+    // A selected part makes them part commands instead of web-content editing.
+    override func validateUserInterfaceItem(_ item: NSValidatedUserInterfaceItem) -> Bool {
+        if let action = item.action, canvasCoordinator?.validatesPartEditAction(action) == true {
+            return true
+        }
+        return super.validateUserInterfaceItem(item)
+    }
+
+    @objc func cut(_ sender: Any?) {
+        canvasCoordinator?.performPartEditAction(#selector(cut(_:)))
+    }
+
+    @objc func copy(_ sender: Any?) {
+        canvasCoordinator?.performPartEditAction(#selector(copy(_:)))
+    }
+
+    @objc func paste(_ sender: Any?) {
+        canvasCoordinator?.performPartEditAction(#selector(paste(_:)))
+    }
+
+    @objc func delete(_ sender: Any?) {
+        canvasCoordinator?.performPartEditAction(#selector(delete(_:)))
+    }
+
+    override func selectAll(_ sender: Any?) {
+        canvasCoordinator?.performPartEditAction(#selector(selectAll(_:)))
+    }
 }
 
 struct WebCanvasView: NSViewRepresentable {
@@ -244,6 +275,7 @@ struct WebCanvasView: NSViewRepresentable {
     let editorOptions: CanvasEditorOptions
     let enablesWebInspector: Bool
     let canPastePart: Bool
+    let canSelectAllParts: Bool
     let canClearImage: (UUID, PartProperty.Key, [Int]) -> Bool
     let handleMessage: (CanvasMessage) -> Void
     let handleContextMenuAction: (CanvasContextMenuAction, UUID, PartProperty.Key?, [Int]) -> Void
@@ -319,6 +351,7 @@ struct WebCanvasView: NSViewRepresentable {
         context.coordinator.handleContextMenuAction = handleContextMenuAction
         context.coordinator.canClearImage = canClearImage
         context.coordinator.canPastePart = canPastePart
+        context.coordinator.canSelectAllParts = canSelectAllParts
         context.coordinator.selectedPartIDs = selectedPartIDs
         context.coordinator.primarySelectedPartID = primarySelectedPartID
         context.coordinator.selectedPrimitive = selectedPrimitive
@@ -1222,10 +1255,25 @@ struct WebCanvasView: NSViewRepresentable {
             }
 
             if (event.metaKey && !event.altKey && !event.ctrlKey && !event.shiftKey) {
+              // Cut, copy and paste are the Edit menu's responder actions.
               const key = event.key.toLowerCase();
-              if (key === 'd') postSelectionAction('duplicateParts');
-              else if (key === 'c') postSelectionAction('copyParts');
-              else if (key === 'v') postSelectionAction('pasteParts');
+              if (key === 'd') {
+                postSelectionAction('duplicateParts');
+              } else if (event.key === 'ArrowUp') {
+                // Select Parent: the primary selection's nearest ancestor part.
+                event.preventDefault();
+                event.stopPropagation();
+                const part = document.querySelector('[data-foundry-id="' + CSS.escape(selectedPartIDs[0]) + '"]');
+                const parentPart = part?.parentElement?.closest(selector) ?? null;
+                if (parentPart) {
+                  window.webkit.messageHandlers.foundryCanvas.postMessage({
+                    version: 1,
+                    event: 'selectPart',
+                    partID: parentPart.dataset.foundryId,
+                    extendsSelection: false
+                  });
+                }
+              }
               return;
             }
 
@@ -1896,6 +1944,7 @@ struct WebCanvasView: NSViewRepresentable {
               canMoveUp: selectionCount === 1 && siblingIndex > 0,
               canMoveDown: selectionCount === 1 && siblingIndex >= 0 && siblingIndex < siblings.length - 1,
               canOutdent: selectionCount === 1 && parentPart !== null,
+              canSelectParent: selectionCount === 1 && parentPart !== null,
               canSaveAsPart: selectionCount === 1 && !part.dataset.foundryGlobal,
               globalTargetID: selectionCount === 1 ? globalTarget?.dataset.foundryId : undefined,
               isGlobalLinked: Boolean(globalTarget && !overrideOwner && selectionCount === 1),
@@ -1987,6 +2036,7 @@ struct WebCanvasView: NSViewRepresentable {
         var selectedPrimitive: CanvasPrimitiveSelection?
         var editorOptions = CanvasEditorOptions()
         var canPastePart = false
+        var canSelectAllParts = false
         var canClearImage: (UUID, PartProperty.Key, [Int]) -> Bool
         var handleMessage: (CanvasMessage) -> Void
         var handleContextMenuAction: (CanvasContextMenuAction, UUID, PartProperty.Key?, [Int]) -> Void
@@ -2174,6 +2224,7 @@ struct WebCanvasView: NSViewRepresentable {
             let duplicate = menuItem("Duplicate", action: #selector(performContextAction(_:)), representedAction: .duplicate, key: "d")
             duplicate.isEnabled = (request["selectionCount"] as? Int ?? 1) > 0
             menu.addItem(duplicate)
+            menu.addItem(menuItem("Cut", action: #selector(performContextAction(_:)), representedAction: .cut, key: "x"))
             menu.addItem(menuItem("Copy", action: #selector(performContextAction(_:)), representedAction: .copy, key: "c"))
             let paste = menuItem("Paste", action: #selector(performContextAction(_:)), representedAction: .paste, key: "v")
             paste.isEnabled = canPastePart
@@ -2186,9 +2237,18 @@ struct WebCanvasView: NSViewRepresentable {
             menu.addItem(saveReusable)
             menu.addItem(saveGlobal)
             menu.addItem(.separator())
+            let selectParent = menuItem(
+                "Select Parent",
+                action: #selector(performContextAction(_:)),
+                representedAction: .selectParent,
+                key: String(Character(UnicodeScalar(NSUpArrowFunctionKey)!)),
+                modifiers: [.command]
+            )
             let moveUp = menuItem("Move Up", action: #selector(performContextAction(_:)), representedAction: .moveUp)
             let moveDown = menuItem("Move Down", action: #selector(performContextAction(_:)), representedAction: .moveDown)
             let outdent = menuItem("Move Out of Section", action: #selector(performContextAction(_:)), representedAction: .outdent)
+            selectParent.isEnabled = request["canSelectParent"] as? Bool == true
+            menu.addItem(selectParent)
             moveUp.isEnabled = request["canMoveUp"] as? Bool == true
             moveDown.isEnabled = request["canMoveDown"] as? Bool == true
             outdent.isEnabled = request["canOutdent"] as? Bool == true
@@ -2557,6 +2617,34 @@ struct WebCanvasView: NSViewRepresentable {
                     contentWorld: .defaultClient
                 )
             }
+        }
+
+        func validatesPartEditAction(_ action: Selector) -> Bool {
+            switch action {
+            case #selector(CanvasWebView.cut(_:)), #selector(CanvasWebView.copy(_:)), #selector(CanvasWebView.delete(_:)):
+                return !selectedPartIDs.isEmpty
+            case #selector(CanvasWebView.paste(_:)):
+                return canPastePart
+            case #selector(CanvasWebView.selectAll(_:)):
+                return canSelectAllParts
+            default:
+                return false
+            }
+        }
+
+        func performPartEditAction(_ action: Selector) {
+            guard validatesPartEditAction(action) else { return }
+            let event: CanvasMessage.Event
+            switch action {
+            case #selector(CanvasWebView.cut(_:)): event = .cutParts
+            case #selector(CanvasWebView.copy(_:)): event = .copyParts
+            case #selector(CanvasWebView.delete(_:)): event = .deleteParts
+            case #selector(CanvasWebView.selectAll(_:)):
+                handleMessage(CanvasMessage(event: .selectAllParts))
+                return
+            default: event = .pasteParts
+            }
+            handleMessage(CanvasMessage(event: event, partIDs: Array(selectedPartIDs)))
         }
 
         private var cssAccentColor: String {

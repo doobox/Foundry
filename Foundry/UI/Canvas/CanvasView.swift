@@ -115,6 +115,7 @@ struct CanvasView: View {
                                             editorOptions: editorOptions,
                                             enablesWebInspector: enablesCanvasWebInspector,
                                             canPastePart: canPastePart,
+                                            canSelectAllParts: !page.parts.isEmpty,
                                             canClearImage: canClearImage,
                                             handleMessage: handleMessage,
                                             handleContextMenuAction: handleContextMenuAction,

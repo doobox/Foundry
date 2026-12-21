@@ -1,5 +1,7 @@
+import AppKit
 import Foundation
 import Testing
+import WebKit
 @testable import Foundry
 
 struct CanvasBridgeTests {
@@ -272,6 +274,7 @@ struct CanvasBridgeTests {
         let actions: [(String, CanvasMessage.Event)] = [
             ("duplicateParts", .duplicateParts),
             ("copyParts", .copyParts),
+            ("cutParts", .cutParts),
             ("pasteParts", .pasteParts)
         ]
         for (event, expectedEvent) in actions {
@@ -286,6 +289,97 @@ struct CanvasBridgeTests {
         }
         #expect(WebCanvasView.Coordinator.interactionScript.contains("event.metaKey"))
         #expect(WebCanvasView.Coordinator.interactionScript.contains("window.foundryEditPart(partID)"))
+        #expect(WebCanvasView.Coordinator.interactionScript.contains("postSelectionAction('duplicateParts')"))
+        #expect(WebCanvasView.Coordinator.interactionScript.contains("event.key === 'ArrowUp'"))
+        #expect(WebCanvasView.Coordinator.interactionScript.contains("canSelectParent: selectionCount === 1 && parentPart !== null"))
+    }
+
+    @Test @MainActor
+    func editMenuResponderActionsFollowThePartSelection() {
+        final class ValidatedItem: NSObject, NSValidatedUserInterfaceItem {
+            let action: Selector?
+            let tag = 0
+
+            init(_ action: Selector) {
+                self.action = action
+            }
+        }
+
+        var messages: [CanvasMessage] = []
+        let coordinator = WebCanvasView.Coordinator(
+            assets: ProjectAssetContents([:]),
+            packages: [:],
+            canClearImage: { _, _, _ in false },
+            handleMessage: { messages.append($0) },
+            handleContextMenuAction: { _, _, _, _ in },
+            requestFullReconciliation: {}
+        )
+        let webView = CanvasWebView(frame: .zero, configuration: WKWebViewConfiguration())
+        webView.canvasCoordinator = coordinator
+
+        let partID = UUID()
+        coordinator.selectedPartIDs = [partID]
+        coordinator.canPastePart = true
+        coordinator.canSelectAllParts = true
+        for name in ["cut:", "copy:", "delete:", "paste:", "selectAll:"] {
+            #expect(webView.validateUserInterfaceItem(ValidatedItem(Selector((name)))))
+        }
+
+        webView.copy(nil)
+        webView.cut(nil)
+        webView.delete(nil)
+        webView.paste(nil)
+        #expect(messages.map(\.event) == [.copyParts, .cutParts, .deleteParts, .pasteParts])
+        #expect(messages.first?.partIDs == [partID])
+
+        coordinator.selectedPartIDs = []
+        coordinator.canPastePart = false
+        coordinator.canSelectAllParts = false
+        messages.removeAll()
+        webView.cut(nil)
+        webView.paste(nil)
+        webView.selectAll(nil)
+        #expect(messages.isEmpty)
+
+        coordinator.canSelectAllParts = true
+        webView.selectAll(nil)
+        #expect(messages.map(\.event) == [.selectAllParts])
+        #expect(messages.first?.partIDs == nil)
+    }
+
+    @Test
+    func decodesPasteWithoutSelectionAndRejectsCutWithoutSelection() {
+        let paste = CanvasMessage.decode([
+            "version": CanvasMessage.currentVersion,
+            "event": "pasteParts",
+            "partIDs": []
+        ])
+        #expect(paste?.event == .pasteParts)
+        #expect(paste?.partIDs == [])
+
+        #expect(CanvasMessage.decode([
+            "version": CanvasMessage.currentVersion,
+            "event": "cutParts",
+            "partIDs": [UUID().uuidString]
+        ])?.event == .cutParts)
+        #expect(CanvasMessage.decode([
+            "version": CanvasMessage.currentVersion,
+            "event": "cutParts",
+            "partIDs": []
+        ]) == nil)
+    }
+
+    @Test
+    func decodesSelectAllPartsWithoutPayload() {
+        #expect(CanvasMessage.decode([
+            "version": CanvasMessage.currentVersion,
+            "event": "selectAllParts"
+        ])?.event == .selectAllParts)
+        #expect(CanvasMessage.decode([
+            "version": CanvasMessage.currentVersion,
+            "event": "selectAllParts",
+            "partIDs": [UUID().uuidString]
+        ]) == nil)
     }
 
     @Test @MainActor
