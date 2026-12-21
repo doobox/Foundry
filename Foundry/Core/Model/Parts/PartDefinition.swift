@@ -262,7 +262,7 @@ nonisolated enum PartPropertyControl: Sendable {
     case number(range: ClosedRange<Double>, step: Double, unit: String)
     case slider(SliderOptions)
     case date
-    case note(systemImage: String?)
+    case note(systemImage: String?, inset: Bool)
     case button(icon: String?, text: String, activeIcon: String?, activeText: String?)
     case derived
     case color

@@ -279,7 +279,7 @@ nonisolated enum PartPackageAdapter {
             subtitle: property.control.type == .note ? property.noteBody : property.subtitles.first,
             section: .init(rawValue: property.group),
             control: property.control.type == .note
-                ? .note(systemImage: property.noteSystemImage)
+                ? .note(systemImage: property.noteSystemImage, inset: property.noteInset)
                 : property.control.type == .button
                     ? .button(
                         icon: property.buttonIcons.first,
@@ -431,7 +431,7 @@ nonisolated enum PartPackageAdapter {
                 neutralValue: control.neutralValue
             ))
         case .date: .date
-        case .note: .note(systemImage: nil)
+        case .note: .note(systemImage: nil, inset: false)
         case .button: .button(icon: nil, text: "Button", activeIcon: nil, activeText: nil)
         case .image: .image
         case .svg: .svg

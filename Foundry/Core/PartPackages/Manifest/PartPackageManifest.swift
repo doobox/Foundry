@@ -969,6 +969,8 @@ nonisolated struct PartPackageProperty: Codable, Equatable, Identifiable, Sendab
     let noteTitle: String?
     let noteBody: String
     let noteSystemImage: String?
+    /// An inset note sits in the value column instead of across the whole Inspector.
+    let noteInset: Bool
     /// The Inspector section this control belongs to — assigned by the
     /// containing section wrapper (or its Grouped-control definition), never
     /// decoded from the control itself. Top-level controls live in Settings.
@@ -1019,6 +1021,7 @@ nonisolated struct PartPackageProperty: Codable, Equatable, Identifiable, Sendab
         case title
         case body
         case systemImage
+        case inset
         case defaultValue = "defaults"
         case responsive
         case subtitle
@@ -1060,6 +1063,7 @@ nonisolated struct PartPackageProperty: Codable, Equatable, Identifiable, Sendab
         noteTitle = nil
         noteBody = ""
         noteSystemImage = nil
+        noteInset = false
         self.group = group
         self.control = control
         self.defaultValue = defaultValue
@@ -1160,6 +1164,9 @@ nonisolated struct PartPackageProperty: Codable, Equatable, Identifiable, Sendab
         noteSystemImage = control.type == .note
             ? try container.decodeIfPresent(String.self, forKey: .systemImage)
             : nil
+        noteInset = control.type == .note
+            ? try container.decodeIfPresent(Bool.self, forKey: .inset) ?? false
+            : false
 
         let defaults = try container.decodeIfPresent([String: PartPackageValue].self, forKey: .defaultValue)
         if let defaults {
@@ -1208,6 +1215,7 @@ nonisolated struct PartPackageProperty: Codable, Equatable, Identifiable, Sendab
             try container.encodeIfPresent(noteTitle, forKey: .title)
             try container.encode(noteBody, forKey: .body)
             try container.encodeIfPresent(noteSystemImage, forKey: .systemImage)
+            if noteInset { try container.encode(true, forKey: .inset) }
         }
         if ![.note, .divider, .spacer, .math, .childPicker].contains(control.type) {
             try container.encode(breakpointDefaults.merging(["xs": defaultValue]) { _, base in base }, forKey: .defaultValue)
