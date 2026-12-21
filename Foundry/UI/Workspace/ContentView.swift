@@ -71,7 +71,7 @@ struct ContentView: View {
     @State private var browserPreviewURL: URL?
     @State private var browserPreviewRevision: UInt64?
     @State private var browserPreviewPackageRevision: Int?
-    @State private var canvasEditorOptions = CanvasEditorOptions()
+    @State private var canvasEditorOptions: CanvasEditorOptions
     @State private var partCatalog = PartPackageCatalog.shared
     @State private var canvasViewportWidth: Double
     @State private var selectedAppearance = SiteAppearance.light
@@ -99,6 +99,7 @@ struct ContentView: View {
 
     init(document: FoundryDocument) {
         self.document = document
+        _canvasEditorOptions = State(initialValue: CanvasEditorOptions.restored())
         _canvasViewportWidth = State(initialValue: CanvasBreakpointPreference.restoredViewportWidth(
             screens: document.site.theme.screens
         ))
@@ -160,6 +161,9 @@ struct ContentView: View {
         }
         .onChange(of: workspaceLayout) {
             workspaceLayout.persist()
+        }
+        .onChange(of: canvasEditorOptions) {
+            canvasEditorOptions.persist()
         }
         .background {
             DetachedPanelPresenter(

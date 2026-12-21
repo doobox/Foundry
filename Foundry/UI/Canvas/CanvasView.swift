@@ -6,6 +6,22 @@ nonisolated struct CanvasEditorOptions: Equatable, Sendable {
     var showsOutlines = true
     var showsSelection = true
     var scrollsToSelection = true
+
+    static func restored(from defaults: UserDefaults = .standard) -> CanvasEditorOptions {
+        var options = CanvasEditorOptions()
+        options.showsTitles = defaults.object(forKey: AppPreferenceKey.showsCanvasPartLabels) as? Bool ?? options.showsTitles
+        options.showsOutlines = defaults.object(forKey: AppPreferenceKey.showsCanvasHoverOutlines) as? Bool ?? options.showsOutlines
+        options.showsSelection = defaults.object(forKey: AppPreferenceKey.showsCanvasSelectionChrome) as? Bool ?? options.showsSelection
+        options.scrollsToSelection = defaults.object(forKey: AppPreferenceKey.scrollsCanvasSelectionIntoView) as? Bool ?? options.scrollsToSelection
+        return options
+    }
+
+    func persist(to defaults: UserDefaults = .standard) {
+        defaults.set(showsTitles, forKey: AppPreferenceKey.showsCanvasPartLabels)
+        defaults.set(showsOutlines, forKey: AppPreferenceKey.showsCanvasHoverOutlines)
+        defaults.set(showsSelection, forKey: AppPreferenceKey.showsCanvasSelectionChrome)
+        defaults.set(scrollsToSelection, forKey: AppPreferenceKey.scrollsCanvasSelectionIntoView)
+    }
 }
 
 nonisolated enum CanvasSizing {
