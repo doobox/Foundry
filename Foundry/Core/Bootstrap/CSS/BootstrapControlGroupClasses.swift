@@ -13,9 +13,10 @@ nonisolated enum BootstrapControlGroupClasses {
         guard let source = property.controlGroupSource, source.type.generatesBootstrapClasses else { return nil }
         if source.type == .linkStyling,
            let group = package.manifest.controlGroups.first(where: { $0.namespace == source.namespace }) {
-            guard !BootstrapLinkStyling.css(node: node, group: group, theme: theme).isEmpty else { return "" }
             let first = package.renderDefinition.properties.first { $0.controlGroupSource?.namespace == source.namespace }
-            return first?.id == property.id ? BootstrapLinkStyling.className(node: node, group: group) : ""
+            guard first?.id == property.id,
+                  !BootstrapLinkStyling.css(node: node, group: group, theme: theme).isEmpty else { return "" }
+            return BootstrapLinkStyling.className(node: node, group: group)
         }
         if source.type == .spacing {
             return BootstrapSpacingClasses.resolve(node: node, key: key, screens: theme.screens, spacing: theme.spacing)

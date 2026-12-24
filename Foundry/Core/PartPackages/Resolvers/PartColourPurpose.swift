@@ -137,7 +137,7 @@ nonisolated enum PartColourPurpose: String, Sendable {
     }
 
     static func insert(node: PartNode, theme: Theme, into values: inout [String: PartPackageValue]) {
-        for property in node.definition.package?.manifest.resolvedProperties ?? [] {
+        for property in node.definition.package?.renderDefinition.properties ?? [] {
             if property.control.type == .themeColors,
                property.controlGroupSource == nil || property.controlGroupSource?.type == .colourControls {
                 let selection = node.property(.init(rawValue: property.id))

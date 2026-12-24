@@ -3,7 +3,7 @@ import Foundation
 /// Only explicit, currently used extensions are included in canvas and output.
 nonisolated enum BootstrapPartUtilityCSS {
     static func render(node: PartNode, theme: Theme, includeSpace: Bool = true) -> String {
-        let styles = node.definition.package?.manifest.resolvedProperties.compactMap { property -> String? in
+        let styles = node.definition.package?.renderDefinition.properties.compactMap { property -> String? in
             if let source = property.controlGroupSource, source.type == .foreground, source.localID == "opacity",
                node.propertyValue(.init(rawValue: source.namespace + ".theme")).stringValue != "inherit",
                let name = BootstrapControlGroupClasses.foregroundOpacityClass(node.propertyValue(.init(rawValue: property.id))),
@@ -42,7 +42,7 @@ nonisolated enum BootstrapPartUtilityCSS {
                 paints.append(PartSpaceControl.css(node: node, key: definition.key, axis: axis, screens: theme.screens))
             }
             if let purpose = definition.colourPurpose {
-                let property = node.definition.package?.manifest.resolvedProperties.first { $0.id == definition.key.rawValue }
+                let property = node.definition.package?.renderDefinition.propertiesByID[definition.key.rawValue]
                 let settings = property.map { PartColourPurpose.pickerSettings(node: node, property: $0) }
                     ?? (variant: "normal", opacity: 100.0)
                 paints.append(purpose.resolve(node.property(definition.key), theme: theme,

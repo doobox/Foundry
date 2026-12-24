@@ -1,8 +1,38 @@
 import Foundation
 
+private nonisolated final class PartPackagePropertiesCache: @unchecked Sendable {
+    private struct Key: Hashable {
+        let nodeID: UUID
+        let breakpoint: ResponsiveBreakpoint
+    }
+
+    private let lock = NSLock()
+    private var storage: [Key: [String: PartPackageValue]] = [:]
+
+    func values(
+        forNode nodeID: UUID,
+        breakpoint: ResponsiveBreakpoint,
+        compute: () -> [String: PartPackageValue]
+    ) -> [String: PartPackageValue] {
+        let key = Key(nodeID: nodeID, breakpoint: breakpoint)
+        lock.lock()
+        if let cached = storage[key] {
+            lock.unlock()
+            return cached
+        }
+        lock.unlock()
+        let computed = compute()
+        lock.lock()
+        storage[key] = computed
+        lock.unlock()
+        return computed
+    }
+}
+
 nonisolated struct StaticSiteRenderer: SiteRendering {
     let environment: PartTemplateEnvironment
     private let navigationValuesCache = PartTemplateValuesCache()
+    private let packagePropertiesCache = PartPackagePropertiesCache()
 
     init(environment: PartTemplateEnvironment = .published) {
         self.environment = environment
@@ -1018,6 +1048,26 @@ nonisolated struct StaticSiteRenderer: SiteRendering {
     }
 
     private func packageProperties(
+        _ node: PartNode,
+        theme: Theme,
+        assetPrefix: String,
+        assets: ProjectAssetContents,
+        site: Site,
+        breakpoint: ResponsiveBreakpoint = .mobile
+    ) -> [String: PartPackageValue] {
+        packagePropertiesCache.values(forNode: node.id, breakpoint: breakpoint) {
+            resolvePackageProperties(
+                node,
+                theme: theme,
+                assetPrefix: assetPrefix,
+                assets: assets,
+                site: site,
+                breakpoint: breakpoint
+            )
+        }
+    }
+
+    private func resolvePackageProperties(
         _ node: PartNode,
         theme: Theme,
         assetPrefix: String,

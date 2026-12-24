@@ -21,7 +21,7 @@ nonisolated struct CanvasScene: Sendable {
     private static func retainUtilityOverrides(in node: inout PartNode) {
         // Ordinary controls are already resolved for this viewport. Bootstrap
         // utility groups retain base values and need overrides to emit classes.
-        let keys = Set(node.definition.package?.manifest.resolvedProperties
+        let keys = Set(node.definition.package?.renderDefinition.properties
             .filter { $0.controlGroupSource?.type.generatesBootstrapClasses == true }.map(\.id) ?? [])
         node.responsiveOverrides = node.responsiveOverrides?.filter { keys.contains($0.key.rawValue) }
         if node.responsiveOverrides?.isEmpty == true { node.responsiveOverrides = nil }
