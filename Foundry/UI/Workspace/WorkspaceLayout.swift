@@ -10,7 +10,11 @@ struct WorkspacePanelDragPayload: Codable, Transferable {
     let panel: WorkspacePanel
 
     static var transferRepresentation: some TransferRepresentation {
-        CodableRepresentation(contentType: .foundryWorkspacePanel)
+        DataRepresentation(
+            contentType: .foundryWorkspacePanel,
+            exporting: { payload in try JSONEncoder().encode(payload) },
+            importing: { data in try JSONDecoder().decode(WorkspacePanelDragPayload.self, from: data) }
+        )
     }
 }
 
