@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct DockingWorkspaceView<PanelContent: View>: View {
     @Binding var layout: WorkspaceLayout
@@ -2172,8 +2173,8 @@ private struct FixedCanvasColumn<Content: View>: View {
     @Binding var appearance: SiteAppearance
     let dockBeside: (WorkspacePanel, UUID, Bool) -> Void
     @ViewBuilder let content: () -> Content
-    @State private var leadingTargeted = false
-    @State private var trailingTargeted = false
+    @State private var dropZone: ColumnDockZone?
+    @State private var columnWidth: CGFloat = 0
 
     var body: some View {
         VStack(spacing: 0) {
@@ -2215,21 +2216,22 @@ private struct FixedCanvasColumn<Content: View>: View {
         .onChange(of: screens) { old, value in
             viewportWidth = CanvasBreakpointPreference.viewportWidth(afterChanging: old, to: value, currentWidth: viewportWidth)
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { columnWidth = $0 }
+        .onDrop(of: [.foundryWorkspacePanel], delegate: ColumnPanelDropDelegate(
+            columnWidth: columnWidth,
+            acceptsInside: false,
+            zone: $dropZone
+        ) { panel, zone in
+            guard panel != .canvas else { return }
+            dockBeside(panel, columnID, zone == .leading)
+        })
         .overlay(alignment: .leading) {
-            SideDockTarget(title: "Dock Left", isTargeted: leadingTargeted)
-                .dropDestination(for: WorkspacePanelDragPayload.self) { values, _ in
-                    dock(values, before: true)
-                } isTargeted: {
-                    leadingTargeted = $0
-                }
+            SideDockTarget(title: "Dock Left", isTargeted: dropZone == .leading)
+                .allowsHitTesting(false)
         }
         .overlay(alignment: .trailing) {
-            SideDockTarget(title: "Dock Right", isTargeted: trailingTargeted)
-                .dropDestination(for: WorkspacePanelDragPayload.self) { values, _ in
-                    dock(values, before: false)
-                } isTargeted: {
-                    trailingTargeted = $0
-                }
+            SideDockTarget(title: "Dock Right", isTargeted: dropZone == .trailing)
+                .allowsHitTesting(false)
         }
     }
 
@@ -2254,13 +2256,6 @@ private struct FixedCanvasColumn<Content: View>: View {
     private func isSelected(_ screen: ThemeScreen) -> Bool {
         screens.activeScreen(for: viewportWidth).id == screen.id
     }
-
-    private func dock(_ values: [WorkspacePanelDragPayload], before: Bool) -> Bool {
-        guard let panel = values.first?.panel,
-              panel != .canvas else { return false }
-        dockBeside(panel, columnID, before)
-        return true
-    }
 }
 
 private struct WorkspaceColumnView<PanelContent: View>: View {
@@ -2273,9 +2268,8 @@ private struct WorkspaceColumnView<PanelContent: View>: View {
     let moveToNewColumn: (WorkspacePanel) -> Void
     let detachPanel: (WorkspacePanel) -> Void
     @ViewBuilder let panelContent: (WorkspacePanel) -> PanelContent
-    @State private var leadingTargeted = false
-    @State private var trailingTargeted = false
-    @State private var consolidationTargeted = false
+    @State private var dropZone: ColumnDockZone?
+    @State private var columnWidth: CGFloat = 0
     @State private var targetedTab: WorkspacePanel?
     @State private var appendTabTargeted = false
     @State private var emptyDockTargeted = false
@@ -2304,11 +2298,18 @@ private struct WorkspaceColumnView<PanelContent: View>: View {
             }
         }
         .contentShape(Rectangle())
-        .dropDestination(for: WorkspacePanelDragPayload.self) { values, _ in
-            accept(values, before: nil)
-        } isTargeted: {
-            consolidationTargeted = $0
-        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { columnWidth = $0 }
+        .onDrop(of: [.foundryWorkspacePanel], delegate: ColumnPanelDropDelegate(
+            columnWidth: columnWidth,
+            acceptsInside: true,
+            zone: $dropZone
+        ) { panel, zone in
+            switch zone {
+            case .leading: dockBeside(panel, column.id, true)
+            case .trailing: dockBeside(panel, column.id, false)
+            case .inside: movePanel(panel, column.id, nil)
+            }
+        })
 //        .background {
 //            // The sidebar dock is an AppKit sidebar split item, which already
 //            // carries the system's vibrant material. Painting nothing there
@@ -2334,9 +2335,7 @@ private struct WorkspaceColumnView<PanelContent: View>: View {
             }
         }
         .overlay {
-            if consolidationTargeted,
-               !leadingTargeted,
-               !trailingTargeted,
+            if dropZone == .inside,
                targetedTab == nil,
                !appendTabTargeted,
                !column.panels.isEmpty {
@@ -2345,20 +2344,12 @@ private struct WorkspaceColumnView<PanelContent: View>: View {
             }
         }
         .overlay(alignment: .leading) {
-            SideDockTarget(title: "Dock Left", isTargeted: leadingTargeted)
-                .dropDestination(for: WorkspacePanelDragPayload.self) { values, _ in
-                    dock(values, before: true)
-                } isTargeted: {
-                    leadingTargeted = $0
-                }
+            SideDockTarget(title: "Dock Left", isTargeted: dropZone == .leading)
+                .allowsHitTesting(false)
         }
         .overlay(alignment: .trailing) {
-            SideDockTarget(title: "Dock Right", isTargeted: trailingTargeted)
-                .dropDestination(for: WorkspacePanelDragPayload.self) { values, _ in
-                    dock(values, before: false)
-                } isTargeted: {
-                    trailingTargeted = $0
-                }
+            SideDockTarget(title: "Dock Right", isTargeted: dropZone == .trailing)
+                .allowsHitTesting(false)
         }
     }
 
@@ -2445,10 +2436,66 @@ private struct WorkspaceColumnView<PanelContent: View>: View {
         movePanel(panel, column.id, target)
         return true
     }
+}
 
-    private func dock(_ values: [WorkspacePanelDragPayload], before: Bool) -> Bool {
-        guard let panel = values.first?.panel else { return false }
-        dockBeside(panel, column.id, before)
+/// Which part of a column a dragged panel is over. The zone comes from the pointer, so side
+/// docking needs no hit-testing strip laid over the column's content.
+private enum ColumnDockZone: Equatable {
+    case leading
+    case trailing
+    case inside
+}
+
+private struct ColumnPanelDropDelegate: DropDelegate {
+    let columnWidth: CGFloat
+    let acceptsInside: Bool
+    @Binding var zone: ColumnDockZone?
+    let perform: (WorkspacePanel, ColumnDockZone) -> Void
+
+    /// The side target's hit area follows what it draws: 18 pt until the drag enters it, 72 pt
+    /// once highlighted.
+    private static let edgeWidth: CGFloat = 18
+    private static let expandedEdgeWidth: CGFloat = 72
+
+    private func zone(at location: CGPoint) -> ColumnDockZone? {
+        let leading = location.x < (zone == .leading ? Self.expandedEdgeWidth : Self.edgeWidth)
+        let trailing = location.x > columnWidth - (zone == .trailing ? Self.expandedEdgeWidth : Self.edgeWidth)
+        if leading { return .leading }
+        if trailing { return .trailing }
+        return acceptsInside ? .inside : nil
+    }
+
+    private func setZone(_ newZone: ColumnDockZone?) {
+        if zone != newZone { zone = newZone }
+    }
+
+    func dropEntered(info: DropInfo) {
+        setZone(zone(at: info.location))
+    }
+
+    func dropUpdated(info: DropInfo) -> DropProposal? {
+        let current = zone(at: info.location)
+        setZone(current)
+        return DropProposal(operation: current == nil ? .forbidden : .copy)
+    }
+
+    func dropExited(info: DropInfo) {
+        setZone(nil)
+    }
+
+    func performDrop(info: DropInfo) -> Bool {
+        let current = zone(at: info.location)
+        setZone(nil)
+        guard let current,
+              let provider = info.itemProviders(for: [.foundryWorkspacePanel]).first else { return false }
+        let perform = self.perform
+        provider.loadDataRepresentation(forTypeIdentifier: UTType.foundryWorkspacePanel.identifier) { data, _ in
+            guard let data,
+                  let payload = try? JSONDecoder().decode(WorkspacePanelDragPayload.self, from: data) else { return }
+            Task { @MainActor in
+                perform(payload.panel, current)
+            }
+        }
         return true
     }
 }
