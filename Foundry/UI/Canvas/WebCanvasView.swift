@@ -1110,6 +1110,32 @@ struct WebCanvasView: NSViewRepresentable {
             scheduleChromeTitleUpdate();
           };
 
+          // A selection inside an element that clips its overflow (overflow: hidden) lives in a
+          // container the pointer cannot scroll, only the browser can. Scrolling the selected
+          // element itself into view leaves it just barely visible: in a slideshow that pins a
+          // small heading to one edge and lets a slice of the next or previous slide show. So
+          // for such a container reveal the largest ancestor of the element that fits inside it
+          // (the slide rather than the heading), which is the unit the page is built from.
+          const selectionRevealTarget = element => {
+            let target = element;
+            for (let container = element.parentElement;
+              container && container !== document.body && container !== document.documentElement;
+              container = container.parentElement) {
+              const style = getComputedStyle(container);
+              const clipsX = style.overflowX === 'hidden' && container.scrollWidth > container.clientWidth + 1;
+              const clipsY = style.overflowY === 'hidden' && container.scrollHeight > container.clientHeight + 1;
+              if (!clipsX && !clipsY) continue;
+              for (let node = target.parentElement; node && node !== container; node = node.parentElement) {
+                const fitsX = !clipsX || (node.offsetWidth <= container.clientWidth + 1
+                  && node.scrollWidth <= node.clientWidth + 1);
+                const fitsY = !clipsY || (node.offsetHeight <= container.clientHeight + 1
+                  && node.scrollHeight <= node.clientHeight + 1);
+                if (fitsX && fitsY) target = node;
+              }
+            }
+            return target;
+          };
+
           window.foundrySetSelection = (ids, primitiveSelection = {}, shouldScroll = true) => {
             selectedPartIDs = Array.isArray(ids) ? ids : [];
             selectedPrimitiveSelection = primitiveSelection?.partID ? primitiveSelection : null;
@@ -1172,7 +1198,7 @@ struct WebCanvasView: NSViewRepresentable {
             });
             updateChromeTitle();
             if (firstElement && editorOptions.scrollsToSelection && shouldScroll) {
-              firstElement.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+              selectionRevealTarget(firstElement).scrollIntoView({ block: 'nearest', inline: 'nearest' });
             }
           };
 

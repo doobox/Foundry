@@ -575,6 +575,70 @@ struct CanvasJavaScriptTests {
         }
     }
 
+    /// A small part inside a clipped slideshow: revealing the part itself would scroll just far
+    /// enough for it and leave a slice of the neighbouring slide showing, so the slide is revealed.
+    @Test(.timeLimit(.minutes(1)))
+    func selectionInsideAClippedSlideshowRevealsTheWholeSlide() async throws {
+        let partID = "H2"
+        let configuration = WKWebViewConfiguration()
+        configuration.userContentController.addUserScript(.init(
+            source: WebCanvasView.Coordinator.interactionScript,
+            injectionTime: .atDocumentEnd,
+            forMainFrameOnly: true,
+            in: .defaultClient
+        ))
+        let webView = WKWebView(frame: CGRect(x: 0, y: 0, width: 600, height: 400), configuration: configuration)
+        defer { webView.stopLoading() }
+        webView.loadHTMLString("""
+            <!doctype html><html><head><style>
+            body { margin: 0; }
+            .strip { display: flex; width: 300px; height: 200px; overflow: hidden; }
+            .panel { flex: 0 0 300px; width: 300px; position: relative; }
+            .heading { position: absolute; left: 24px; bottom: 24px; margin: 0; }
+            </style></head><body>
+            <div class="strip">
+              <div class="panel" data-foundry-id="P1" data-foundry-name="Slide">
+                <h2 class="heading" data-foundry-id="H1" data-foundry-name="Heading">One</h2></div>
+              <div class="panel" data-foundry-id="P2" data-foundry-name="Slide">
+                <h2 class="heading" data-foundry-id="H2" data-foundry-name="Heading">Two</h2></div>
+              <div class="panel" data-foundry-id="P3" data-foundry-name="Slide">
+                <h2 class="heading" data-foundry-id="H3" data-foundry-name="Heading">Three</h2></div>
+            </div></body></html>
+            """, baseURL: nil)
+
+        var ready = false
+        for _ in 0..<200 {
+            ready = (try? await webView.callAsyncJavaScript(
+                "return typeof window.foundrySetSelection === 'function'",
+                arguments: [:], in: nil, contentWorld: .defaultClient)) as? Bool == true
+            if ready { break }
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        try #require(ready, "The real canvas interaction script must be installed")
+
+        let reveal = try await webView.callAsyncJavaScript("""
+            const strip = document.querySelector('.strip');
+            const panels = [...document.querySelectorAll('.panel')];
+            strip.scrollLeft = 0;
+            window.foundrySetSelection([partID], {}, true);
+            const stripRect = strip.getBoundingClientRect();
+            const visible = panels.map(panel => {
+              const rect = panel.getBoundingClientRect();
+              return Math.round(Math.min(rect.right, stripRect.right) - Math.max(rect.left, stripRect.left));
+            });
+            return [Math.round(strip.scrollLeft), ...visible];
+            """, arguments: ["partID": partID], in: nil, contentWorld: .defaultClient) as? [Int]
+        #expect(reveal == [300, 0, 300, 0], "Selecting a heading must reveal its whole slide, not part of the next or previous one")
+
+        let slide = try await webView.callAsyncJavaScript("""
+            const strip = document.querySelector('.strip');
+            strip.scrollLeft = 0;
+            window.foundrySetSelection([slideID], {}, true);
+            return Math.round(strip.scrollLeft);
+            """, arguments: ["slideID": "P3"], in: nil, contentWorld: .defaultClient) as? Int
+        #expect(slide == 600, "Selecting a slide itself must still reveal that slide")
+    }
+
     private func page(colour: String) -> String {
         """
         <!doctype html><html><head><style id="framework">:root { --bs-accent-base: \(colour); }</style></head>
