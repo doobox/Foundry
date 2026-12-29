@@ -1157,11 +1157,11 @@ struct ProjectEditor {
         removeParts(ids: [id])
     }
 
-    func removeParts(ids: [UUID]) {
+    func removeParts(ids: [UUID], actionName: String? = nil) {
         guard !ids.isEmpty,
               canRemoveParts(ids: ids),
               let sharedRemoval = document.site.sharedGlobalRemoval(partIDs: ids) else { return }
-        mutate(actionName: ids.count == 1 ? "Delete Part" : "Delete Parts", impact: .partStructure(ownerID: nil)) { site in
+        mutate(actionName: actionName ?? (ids.count == 1 ? "Delete Part" : "Delete Parts"), impact: .partStructure(ownerID: nil)) { site in
             for id in ids {
                 for pageIndex in site.pages.indices {
                     if site.pages[pageIndex].parts.removeNode(withID: id) {
