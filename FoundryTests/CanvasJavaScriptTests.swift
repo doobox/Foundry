@@ -575,6 +575,100 @@ struct CanvasJavaScriptTests {
         }
     }
 
+    /// The canvas reveals a selection by scrolling the box that clips a slideshow: in a row of
+    /// full-width slides the box is left scrolled by one slide width. That offset is a pixel value
+    /// for the width it was taken at - when the canvas changes width the slides follow while the
+    /// box keeps the offset, which lands mid-slide and shows the next slide. A width change must
+    /// release the offset and reveal the selection again at the new width.
+    @Test(.timeLimit(.minutes(1)))
+    func viewportWidthChangeRevealsTheSelectionAtTheNewWidth() async throws {
+        let configuration = WKWebViewConfiguration()
+        configuration.defaultWebpagePreferences.allowsContentJavaScript = false
+        configuration.userContentController.addUserScript(.init(
+            source: WebCanvasView.Coordinator.interactionScript,
+            injectionTime: .atDocumentEnd,
+            forMainFrameOnly: true,
+            in: .defaultClient
+        ))
+        let webView = WKWebView(frame: CGRect(x: 0, y: 0, width: 600, height: 400), configuration: configuration)
+        defer { webView.stopLoading() }
+        webView.loadHTMLString("""
+            <!doctype html><html><head><style>
+            body { margin: 0; }
+            .strip { width: 100%; height: 200px; overflow: hidden; }
+            .track { display: flex; width: 100%; }
+            .panel { flex-shrink: 0; width: 100%; height: 100px; }
+            </style></head><body>
+            <div class="strip"><div class="track">
+              <div class="panel" data-foundry-id="P1" data-foundry-name="Slide">One</div>
+              <div class="panel" data-foundry-id="P2" data-foundry-name="Slide">Two</div>
+              <div class="panel" data-foundry-id="P3" data-foundry-name="Slide">Three</div>
+            </div></div></body></html>
+            """, baseURL: nil)
+
+        var ready = false
+        for _ in 0..<200 {
+            ready = (try? await webView.callAsyncJavaScript(
+                "return typeof window.foundrySetSelection === 'function'",
+                arguments: [:], in: nil, contentWorld: .defaultClient)) as? Bool == true
+            if ready { break }
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        try #require(ready, "The real canvas interaction script must be installed")
+
+        // Selecting the middle slide reveals it: the strip scrolls by its 600 pt width.
+        let revealed = try await webView.callAsyncJavaScript("""
+            window.foundrySetSelection([partID], {}, true);
+            const strip = document.querySelector('.strip');
+            return [Math.round(window.innerWidth), Math.round(strip.scrollLeft)];
+            """, arguments: ["partID": "P2"], in: nil, contentWorld: .defaultClient) as? [Int]
+        #expect(revealed == [600, 600], "Selecting the middle slide must reveal it before the width changes")
+
+        func state() async throws -> [Int]? {
+            try await webView.callAsyncJavaScript("""
+                const strip = document.querySelector('.strip');
+                const stripRect = strip.getBoundingClientRect();
+                const visible = [...document.querySelectorAll('.panel')].map(panel => {
+                  const rect = panel.getBoundingClientRect();
+                  return Math.max(0, Math.round(Math.min(rect.right, stripRect.right) - Math.max(rect.left, stripRect.left)));
+                });
+                return [Math.round(window.innerWidth), Math.round(strip.scrollLeft), ...visible];
+                """, arguments: [:], in: nil, contentWorld: .defaultClient) as? [Int]
+        }
+
+        // Narrow the canvas to 300 pt: the slides follow, the offset must not stay at 600 pt.
+        webView.frame = CGRect(x: 0, y: 0, width: 300, height: 400)
+        var narrowed: [Int]? = nil
+        for _ in 0..<80 {
+            narrowed = try await state()
+            if narrowed == [300, 300, 0, 300, 0] { break }
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        #expect(narrowed == [300, 300, 0, 300, 0],
+            "After the width change the selected slide must fill the box, not sit mid-slide with the neighbour showing")
+
+        // An in-place patch at the new width keeps the reveal where it is.
+        let patched = try await webView.callAsyncJavaScript("""
+            return window.foundryApplyScene({}, {}, [], null, 2) === true;
+            """, arguments: [:], in: nil, contentWorld: .defaultClient) as? Bool
+        #expect(patched == true)
+        #expect(try await state() == [300, 300, 0, 300, 0])
+
+        // With nothing selected the next width change releases the offset instead.
+        _ = try await webView.callAsyncJavaScript(
+            "window.foundrySetSelection([], {}, false);",
+            arguments: [:], in: nil, contentWorld: .defaultClient)
+        webView.frame = CGRect(x: 0, y: 0, width: 500, height: 400)
+        var released: [Int]? = nil
+        for _ in 0..<80 {
+            released = try await state()
+            if released == [500, 0, 500, 0, 0] { break }
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        #expect(released == [500, 0, 500, 0, 0],
+            "Without a selection the width change must release the offset and show the start of the strip")
+    }
+
     private func page(colour: String) -> String {
         """
         <!doctype html><html><head><style id="framework">:root { --bs-accent-base: \(colour); }</style></head>
