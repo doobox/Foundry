@@ -865,6 +865,46 @@ struct WebCanvasView: NSViewRepresentable {
           document.addEventListener('scroll', scheduleChromeTitleUpdate, true);
           window.addEventListener('resize', scheduleChromeTitleUpdate);
 
+          // The reveal scrolls the box around a selection. A box that clips its overflow
+          // (overflow: hidden) can only scroll by script, and a slideshow is a row of full-width
+          // slides inside one: revealing a slide leaves the box scrolled by that slide's width.
+          // The offset is a pixel value for the width it was taken at. When the viewport changes
+          // width the slides take the new width while the browser keeps the offset, which now
+          // lands mid-slide and shows the neighbour. Release the offset and reveal the selection
+          // again at the new width.
+          const releaseClippedScrollOffsets = () => {
+            for (const element of document.body.querySelectorAll('*')) {
+              if (element.scrollLeft === 0 && element.scrollTop === 0) continue;
+              const style = getComputedStyle(element);
+              if (style.overflowX === 'hidden' && element.scrollWidth > element.clientWidth + 1) {
+                element.scrollLeft = 0;
+              }
+              if (style.overflowY === 'hidden' && element.scrollHeight > element.clientHeight + 1) {
+                element.scrollTop = 0;
+              }
+            }
+          };
+          let revealedViewportWidth = window.innerWidth;
+          const revealSelectionAtCurrentWidth = () => {
+            revealedViewportWidth = window.innerWidth;
+            releaseClippedScrollOffsets();
+            if (selectedPartIDs.length > 0) {
+              window.foundrySetSelection(selectedPartIDs, selectedPrimitiveSelection, true);
+            }
+          };
+          // A patch can arrive before or after WebKit reports the new width, so a patch that finds
+          // the width moved also brings the reveal back to a slide boundary.
+          const syncSelectionAfterPatch = () => {
+            if (window.innerWidth !== revealedViewportWidth) {
+              revealSelectionAtCurrentWidth();
+              return;
+            }
+            window.foundrySetSelection(selectedPartIDs, selectedPrimitiveSelection, false);
+          };
+          window.addEventListener('resize', () => {
+            if (window.innerWidth !== revealedViewportWidth) revealSelectionAtCurrentWidth();
+          });
+
           const clearDrop = () => {
             placement = null;
             activeDropChrome = null;
@@ -1469,7 +1509,7 @@ struct WebCanvasView: NSViewRepresentable {
             installPartDragHandlers(Array.from(replacements.values()));
             hoveredPart = null; hoveredPrimitive = null;
             window.foundrySetEditorOptions(editorOptions);
-            window.foundrySetSelection(selectedPartIDs, selectedPrimitiveSelection, false);
+            syncSelectionAfterPatch();
             scheduleChromeTitleUpdate();
             return true;
           };
@@ -1507,7 +1547,7 @@ struct WebCanvasView: NSViewRepresentable {
             hoveredPart = null;
             hoveredPrimitive = null;
             window.foundrySetEditorOptions(editorOptions);
-            window.foundrySetSelection(selectedPartIDs, selectedPrimitiveSelection, false);
+            syncSelectionAfterPatch();
             scheduleChromeTitleUpdate();
             return true;
           };
@@ -1571,7 +1611,7 @@ struct WebCanvasView: NSViewRepresentable {
             hoveredPart = null;
             hoveredPrimitive = null;
             window.foundrySetEditorOptions(editorOptions);
-            window.foundrySetSelection(selectedPartIDs, selectedPrimitiveSelection, false);
+            syncSelectionAfterPatch();
             scheduleChromeTitleUpdate();
             return true;
           };
