@@ -106,7 +106,8 @@ struct FoundryApp: App {
 
 /// ⌘N opens the project chooser — the Elements/Pages pattern — with Empty
 /// Project as the Return-key default, so a blank document stays two
-/// keystrokes away. ⌥⌘N skips the chooser entirely.
+/// keystrokes away. ⌥⌘N skips the chooser entirely. Open… is left to the
+/// document group, which places its own item before Open Recent.
 private struct NewProjectCommands: Commands {
     @Environment(\.openWindow) private var openWindow
     @Environment(\.newDocument) private var newDocument
@@ -124,11 +125,24 @@ private struct NewProjectCommands: Commands {
             .keyboardShortcut("n", modifiers: [.command, .option])
 
             Divider()
+        }
+    }
+}
 
-            Button("Open…") {
-                NSDocumentController.shared.openDocument(nil)
+/// The document group's File > Open… item carries no key equivalent of its own. It is the one
+/// Open item on the menu, so it takes ⌘O.
+@MainActor
+enum FoundryFileMenu {
+    static func assignOpenDocumentShortcut(in menu: NSMenu?) {
+        for item in menu?.items ?? [] {
+            if item.action == #selector(NSDocumentController.openDocument(_:)),
+               item.keyEquivalent.isEmpty {
+                item.keyEquivalent = "o"
+                item.keyEquivalentModifierMask = [.command]
             }
-            .keyboardShortcut("o")
+            if let submenu = item.submenu {
+                assignOpenDocumentShortcut(in: submenu)
+            }
         }
     }
 }
