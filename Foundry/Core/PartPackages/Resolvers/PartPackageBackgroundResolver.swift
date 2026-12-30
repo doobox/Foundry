@@ -42,7 +42,7 @@ nonisolated enum PartPackageBackgroundResolver {
                 if mode == "static", style == "color", rawColour.hasPrefix("theme-"),
                    rawColour != "theme-reset", opacity.isFinite, (0...100).contains(opacity), opacity.truncatingRemainder(dividingBy: 10) == 0 {
                     classes = variant == "transparent" || opacity == 0 ? "bg-transparent" : variant + "-" + rawColour.dropFirst(6)
-                    if opacity > 0, opacity < 100, variant != "transparent" { classes += " bg-\(Int(opacity))" }
+                    if opacity > 0, opacity < 100, variant != "transparent" { classes += " bg-opacity-\(Int(opacity))" }
                 } else {
                     stylesheet = selector + "{\(css)}"
                     if mode == "hover" {

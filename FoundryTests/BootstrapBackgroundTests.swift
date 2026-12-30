@@ -46,7 +46,7 @@ struct BootstrapBackgroundTests {
             let css = bundle.files.filter { $0.path.hasSuffix(".css") }.map(\.contents).joined()
             html = source.replacingOccurrences(of: "</head>", with: "<style>\(css)</style></head>")
         }
-        #expect(html.contains("bg-subtle-brand bg-50"))
+        #expect(html.contains("bg-subtle-brand bg-opacity-50"))
         #expect(html.contains("var(--bs-brand-bg)"))
         let browser = BootstrapTokenBrowser()
         try await browser.load(html)
@@ -56,7 +56,7 @@ struct BootstrapBackgroundTests {
           if(getComputedStyle(ref).backgroundColor!==getComputedStyle(document.getElementById('colour')).backgroundColor) errors.push(mode);}
           const sample=document.createElement('div');document.body.append(sample);
           for(const theme of ['primary','brand']) for(const role of ['bg','bg-subtle','bg-muted']) for(const opacity of [0,50,100]) {
-            sample.className=opacity===0?'bg-transparent':role+'-'+theme+(opacity<100?' bg-'+opacity:'');
+            sample.className=opacity===0?'bg-transparent':role+'-'+theme+(opacity<100?' bg-opacity-'+opacity:'');
             ref.style.backgroundColor=opacity===0?'transparent':opacity===100?'var(--bs-'+theme+'-'+role+')':'color-mix(in oklch, var(--bs-'+theme+'-'+role+') '+opacity+'%, transparent)';
             if(getComputedStyle(ref).backgroundColor!==getComputedStyle(sample).backgroundColor) errors.push(theme+role+opacity);
           }
@@ -74,7 +74,7 @@ struct BootstrapBackgroundTests {
             "surface.backgroundColorOpacity": .number(55)
         ]
         PartPackageBackgroundResolver.resolve(&values, properties: group.properties, enablesEditorMarkup: false)
-        #expect(values["surface.classes"]?.stringValue.contains("bg-55") != true)
+        #expect(values["surface.classes"]?.stringValue.contains("bg-opacity-55") != true)
         #expect(PartPackageBackgroundResolver.stylesheet(values).contains("55%"))
         values["surface.backgroundColorOpacity"] = .number(0)
         PartPackageBackgroundResolver.resolve(&values, properties: group.properties, enablesEditorMarkup: false)
