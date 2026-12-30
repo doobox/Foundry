@@ -66,6 +66,29 @@ enum FoundryPackInstaller {
 
 @MainActor
 final class FoundryApplicationDelegate: NSObject, NSApplicationDelegate {
+    private var mainMenuObserver: NSObjectProtocol?
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        // SwiftUI rebuilds the main menu when the focused window changes and puts the document
+        // group's Open… item back without a key equivalent. Watch for added items and keep the
+        // shortcut on it.
+        mainMenuObserver = NotificationCenter.default.addObserver(
+            forName: NSMenu.didAddItemNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            guard let self else { return }
+            Task { @MainActor in
+                self.assignOpenDocumentShortcut()
+            }
+        }
+        assignOpenDocumentShortcut()
+    }
+
+    private func assignOpenDocumentShortcut() {
+        FoundryFileMenu.assignOpenDocumentShortcut(in: NSApplication.shared.mainMenu)
+    }
+
     func application(_ application: NSApplication, open urls: [URL]) {
         for url in urls {
             guard FoundryPackLoader.isPackURL(url) else { continue }
