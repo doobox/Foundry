@@ -26,6 +26,7 @@ nonisolated struct CanvasMessage: Codable, Equatable, Sendable {
     let isGlobalLinked: Bool?
     let isCopy: Bool?
     let placement: Placement?
+    let clipboardOwner: UUID?
     let propertyKey: PartProperty.Key?
     let propertyPath: [Int]?
     let propertyValue: String?
@@ -46,6 +47,7 @@ nonisolated struct CanvasMessage: Codable, Equatable, Sendable {
         isGlobalLinked: Bool? = nil,
         isCopy: Bool? = nil,
         placement: Placement? = nil,
+        clipboardOwner: UUID? = nil,
         propertyKey: PartProperty.Key? = nil,
         propertyPath: [Int]? = nil,
         propertyValue: String? = nil,
@@ -65,6 +67,7 @@ nonisolated struct CanvasMessage: Codable, Equatable, Sendable {
         self.isGlobalLinked = isGlobalLinked
         self.isCopy = isCopy
         self.placement = placement
+        self.clipboardOwner = clipboardOwner
         self.propertyKey = propertyKey
         self.propertyPath = propertyPath
         self.propertyValue = propertyValue
@@ -142,6 +145,10 @@ nonisolated struct CanvasMessage: Codable, Equatable, Sendable {
 
     private var isValid: Bool {
         guard propertyPath?.allSatisfy({ $0 >= 0 }) != false else { return false }
+        // The clipboard token belongs to a paste that names where it goes.
+        guard clipboardOwner == nil || (event == .pasteParts && placement?.partPlacement != nil) else {
+            return false
+        }
         return switch event {
         case .clearSelection:
             partID == nil && partIDs == nil && extendsSelection == nil && partType == nil &&
@@ -154,9 +161,16 @@ nonisolated struct CanvasMessage: Codable, Equatable, Sendable {
             partID != nil && partIDs == nil && extendsSelection == nil && partType == nil &&
                 reusableDefinitionID == nil && globalDefinitionID == nil && isGlobalLinked == nil && placement == nil &&
                 propertyKey != nil && propertyValue == nil && hasNoAssetPayload
-        case .deleteParts, .duplicateParts, .copyParts, .pasteParts:
+        case .deleteParts, .duplicateParts, .copyParts:
             partID == nil && partIDs?.isEmpty == false && extendsSelection == nil && partType == nil &&
                 reusableDefinitionID == nil && globalDefinitionID == nil && isGlobalLinked == nil && placement == nil &&
+                propertyKey == nil && propertyValue == nil && hasNoAssetPayload
+        case .pasteParts:
+            // A paste without a selection targets the end of the page, so partIDs may be empty.
+            // A drop from the clipboard carries its placement instead of partIDs.
+            partID == nil && extendsSelection == nil && partType == nil &&
+                reusableDefinitionID == nil && globalDefinitionID == nil && isGlobalLinked == nil &&
+                (placement == nil || placement?.partPlacement != nil) &&
                 propertyKey == nil && propertyValue == nil && hasNoAssetPayload
         case .insertPart:
             partID == nil && partType != nil && reusableDefinitionID == nil && globalDefinitionID == nil && placement?.partPlacement != nil &&

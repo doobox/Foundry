@@ -1750,6 +1750,9 @@ struct WebCanvasView: NSViewRepresentable {
               message.event = 'movePart';
               message.partID = value.substring('foundry-node:'.length);
               message.isCopy = event.altKey;
+            } else if (value.startsWith('foundry-clipboard:')) {
+              message.event = 'pasteParts';
+              message.clipboardOwner = value.substring('foundry-clipboard:'.length);
             } else if (value.startsWith('foundry-image-asset:')) {
               message.event = image ? 'importImageAsset' : 'insertImagePart';
               message.assetID = value.substring('foundry-image-asset:'.length);

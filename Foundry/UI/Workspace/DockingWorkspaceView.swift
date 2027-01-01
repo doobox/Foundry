@@ -21,6 +21,9 @@ struct DockingWorkspaceView<PanelContent: View>: View {
     let republishAllFiles: () -> Void
     let openPublishingSetup: () -> Void
     let showPartUpdates: () -> Void
+    let clipboardDragPayload: String?
+    let clipboardPartCount: Int
+    let pasteClipboard: () -> Void
     @ViewBuilder let panelContent: (WorkspacePanel) -> PanelContent
     @Environment(WorkspacePresetLibrary.self) private var workspaceLibrary
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -46,7 +49,8 @@ struct DockingWorkspaceView<PanelContent: View>: View {
                 preview: AnyView(previewSiteButton),
                 settings: AnyView(projectSettingsButton),
                 publish: AnyView(publishButton),
-                inspectorToggle: AnyView(inspectorToggleButton)
+                inspectorToggle: AnyView(inspectorToggleButton),
+                clipboard: AnyView(clipboardButton)
             ),
             inspectorTransitionCompleted: {
                 inspectorIsTransitioning = false
@@ -221,6 +225,38 @@ struct DockingWorkspaceView<PanelContent: View>: View {
                 ? "Part Updates Available"
                 : "Check for Part Updates"
         )
+    }
+
+    private var clipboardButton: some View {
+        let label = Label("Clipboard", systemImage: "doc.on.clipboard")
+            .labelStyle(.iconOnly)
+        return Group {
+            if let clipboardDragPayload {
+                Button(action: pasteClipboard) {
+                    label
+                }
+                .help("\(clipboardPartCount == 1 ? "1 Part" : "\(clipboardPartCount) Parts") on the Clipboard — drag onto a page or click to paste")
+                .draggable(clipboardDragPayload) {
+                    clipboardDragPreview
+                }
+            } else {
+                Button(action: pasteClipboard) {
+                    label
+                }
+                .disabled(true)
+                .help("Copy or cut parts to put them on the Clipboard")
+            }
+        }
+    }
+
+    private var clipboardDragPreview: some View {
+        Label(
+            clipboardPartCount == 1 ? "1 Part" : "\(clipboardPartCount) Parts",
+            systemImage: "doc.on.clipboard"
+        )
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(Color(nsColor: .windowBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
     }
 
     private var previewSiteButton: some View {
@@ -511,6 +547,7 @@ private struct WorkspaceToolbarContent {
     let settings: AnyView
     let publish: AnyView
     let inspectorToggle: AnyView
+    let clipboard: AnyView
 }
 
 private struct AppKitWorkspaceSplitView: NSViewControllerRepresentable {
@@ -600,6 +637,7 @@ private final class AppKitWorkspaceSplitViewController: NSSplitViewController, N
         static let workspaces = NSToolbarItem.Identifier("foundry.toolbar.workspaces")
         static let theme = NSToolbarItem.Identifier("foundry.toolbar.theme")
         static let preview = NSToolbarItem.Identifier("foundry.toolbar.preview")
+        static let clipboard = NSToolbarItem.Identifier("foundry.toolbar.clipboard")
         static let settings = NSToolbarItem.Identifier("foundry.toolbar.settings")
         static let publish = NSToolbarItem.Identifier("foundry.toolbar.publish")
         static let inspectorToggle = NSToolbarItem.Identifier("foundry.toolbar.inspector-toggle")
@@ -1044,6 +1082,12 @@ private final class AppKitWorkspaceSplitViewController: NSSplitViewController, N
             editorToolbar.insertItem(withItemIdentifier: ToolbarIdentifier.theme, at: workspaceIndex)
             editorToolbar.insertItem(withItemIdentifier: .space, at: workspaceIndex + 1)
         }
+        // Include the clipboard in already-saved toolbar configurations too.
+        if !editorToolbar.items.contains(where: { $0.itemIdentifier == ToolbarIdentifier.clipboard }),
+           let themeIndex = editorToolbar.items.firstIndex(where: { $0.itemIdentifier == ToolbarIdentifier.theme }) {
+            editorToolbar.insertItem(withItemIdentifier: ToolbarIdentifier.clipboard, at: themeIndex)
+            editorToolbar.insertItem(withItemIdentifier: .space, at: themeIndex + 1)
+        }
         // A saved toolbar from the previous experiment may omit this item.
         if !editorToolbar.items.contains(where: { $0.itemIdentifier == ToolbarIdentifier.trailingSeparator }),
            let settingsIndex = editorToolbar.items.firstIndex(where: { $0.itemIdentifier == ToolbarIdentifier.settings }) {
@@ -1091,6 +1135,7 @@ private final class AppKitWorkspaceSplitViewController: NSSplitViewController, N
         case ToolbarIdentifier.settings: return toolbarContent.settings
         case ToolbarIdentifier.publish: return toolbarContent.publish
         case ToolbarIdentifier.inspectorToggle: return toolbarContent.inspectorToggle
+        case ToolbarIdentifier.clipboard: return toolbarContent.clipboard
         default: return nil
         }
     }
@@ -1103,6 +1148,8 @@ private final class AppKitWorkspaceSplitViewController: NSSplitViewController, N
         var identifiers = [
             ToolbarIdentifier.sidebarToggle,
             ToolbarIdentifier.leadingSeparator,
+            ToolbarIdentifier.clipboard,
+            .space,
             ToolbarIdentifier.theme,
             .space,
             ToolbarIdentifier.workspaces,
@@ -1164,6 +1211,7 @@ private final class AppKitWorkspaceSplitViewController: NSSplitViewController, N
         case ToolbarIdentifier.sidebarToggle: "Sidebar"
         case ToolbarIdentifier.partUpdates: "Part Updates"
         case ToolbarIdentifier.theme: "Theme Editor"
+        case ToolbarIdentifier.clipboard: "Clipboard"
         case ToolbarIdentifier.workspaces: "Workspaces"
         case ToolbarIdentifier.preview: "Preview"
         case ToolbarIdentifier.settings: "Settings"

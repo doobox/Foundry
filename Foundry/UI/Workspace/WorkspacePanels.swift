@@ -1931,6 +1931,7 @@ struct StructurePanel: View {
     let duplicatePart: () -> Void
     let copyPart: () -> Void
     let pastePart: () -> Void
+    let pastePartAtPlacement: (PartPlacement) -> Bool
     let movePart: (Int) -> Void
     let outdentPart: () -> Void
     let deletePart: () -> Void
@@ -1966,6 +1967,7 @@ struct StructurePanel: View {
                     duplicatePart: duplicatePart,
                     copyPart: copyPart,
                     pastePart: pastePart,
+                    pastePartAtPlacement: pastePartAtPlacement,
                     canPastePart: canPastePart,
                     saveAsReusablePart: {
                         reusablePartName = $0
@@ -2020,6 +2022,7 @@ struct StructurePanel: View {
         case .global(let id): insertGlobalPart(id, .end)
         case .node(let id): movePartsToPlacement([id], .end)
         case .nodes(let ids): movePartsToPlacement(ids, .end)
+        case .clipboard: pastePartAtPlacement(.end)
         }
     }
 

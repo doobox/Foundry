@@ -20,6 +20,7 @@ struct StructureOutlineView: NSViewRepresentable {
     let duplicatePart: () -> Void
     let copyPart: () -> Void
     let pastePart: () -> Void
+    let pastePartAtPlacement: (PartPlacement) -> Bool
     let canPastePart: Bool
     let saveAsReusablePart: (String) -> Void
     let saveAsGlobalPart: (String) -> Void
@@ -736,6 +737,8 @@ struct StructureOutlineView: NSViewRepresentable {
                 accepted = parent.moveParts([id], placement)
             case .nodes(let ids):
                 accepted = parent.moveParts(ids, placement)
+            case .clipboard:
+                accepted = parent.pastePartAtPlacement(placement)
             }
             if accepted {
                 if item is PageRootItem, let pageRoot {
@@ -838,6 +841,7 @@ struct StructureOutlineView: NSViewRepresentable {
             case .node(let id): return parent.canMoveParts([id], placement)
             case .nodes(let nodeIDs): return parent.canMoveParts(nodeIDs, placement)
             case .library, .reusable, .global: return true
+            case .clipboard: return parent.canPastePart
             }
         }
 
@@ -1141,7 +1145,7 @@ private extension PartDragPayload {
     var isNode: Bool {
         switch self {
         case .node, .nodes: true
-        case .library, .reusable, .global: false
+        case .library, .reusable, .global, .clipboard: false
         }
     }
 }

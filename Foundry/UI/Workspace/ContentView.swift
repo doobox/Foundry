@@ -141,7 +141,12 @@ struct ContentView: View {
             openPublishingSetup: { openSiteSettings(section: .publishing) },
             showPartUpdates: {
                 openWindow(id: "available-part-updates")
-            }
+            },
+            clipboardDragPayload: copiedParts.isEmpty
+                ? nil
+                : PartDragPayload.clipboard(document.site.id).stringValue,
+            clipboardPartCount: copiedParts.count,
+            pasteClipboard: { pastePart() }
         ) { panel in
             workspacePanel(panel)
         }
@@ -456,7 +461,8 @@ struct ContentView: View {
                 insertGlobalPart: insertGlobalPartFromLibrary,
                 duplicatePart: duplicatePart,
                 copyPart: copyPart,
-                pastePart: pastePart,
+                pastePart: { pastePart() },
+                pastePartAtPlacement: pasteCopiedParts,
                 movePart: movePart,
                 outdentPart: outdentPart,
                 deletePart: deletePart,
@@ -1069,8 +1075,15 @@ struct ContentView: View {
             guard selectCanvasParts(message.partIDs, on: page) else { return }
             copyPart()
         case .pasteParts:
-            guard selectCanvasParts(message.partIDs, on: page) else { return }
-            pastePart()
+            if let owner = message.clipboardOwner, owner != document.site.id { return }
+            if let partIDs = message.partIDs, !partIDs.isEmpty {
+                guard selectCanvasParts(partIDs, on: page) else { return }
+            } else {
+                selectedPrimitive = nil
+                selectedPartIDs = []
+                selectedPartID = nil
+            }
+            pastePart(validatedPlacement(message.placement, on: page))
         case .insertPart:
             guard let type = message.partType,
                   let placement = validatedPlacement(message.placement, on: page),
@@ -2179,11 +2192,16 @@ struct ContentView: View {
         }
     }
 
-    private func pastePart() {
+    private func pastePart(_ requestedPlacement: PartPlacement? = nil) {
         guard let pageID = selectedPage?.id, !copiedParts.isEmpty else { return }
-        let placement = topLevelSelectedPartIDs.last
-            .map(PartPlacement.after)
-            ?? .end
+        let placement: PartPlacement
+        if let requestedPlacement {
+            placement = requestedPlacement
+        } else if let lastID = topLevelSelectedPartIDs.last {
+            placement = .after(lastID)
+        } else {
+            placement = .end
+        }
         let pastedIDs = editor.pasteParts(
             copiedParts,
             on: pageID,
@@ -2191,6 +2209,16 @@ struct ContentView: View {
         )
         selectedPartIDs = Set(pastedIDs)
         selectedPartID = pastedIDs.last
+    }
+
+    /// Pastes the clipboard where a drop landed; the page and slot decide whether it fits.
+    private func pasteCopiedParts(_ placement: PartPlacement) -> Bool {
+        guard let pageID = selectedPage?.id, !copiedParts.isEmpty else { return false }
+        let pastedIDs = editor.pasteParts(copiedParts, on: pageID, placement: placement)
+        guard pastedIDs.count == copiedParts.count else { return false }
+        selectedPartIDs = Set(pastedIDs)
+        selectedPartID = pastedIDs.last
+        return true
     }
 
     private func movePart(_ offset: Int) {
