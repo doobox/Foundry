@@ -89,6 +89,50 @@ struct CanvasDragDropTests {
         #expect(PartDragPayload("not-a-part") == nil)
     }
 
+    @Test
+    func clipboardDragPayloadNamesItsDocumentOnly() {
+        let siteID = UUID()
+        let value = PartDragPayload.clipboard(siteID).stringValue
+
+        #expect(value == "foundry-clipboard:\(siteID.uuidString)")
+        #expect(PartDragPayload(value) == .clipboard(siteID))
+        #expect(PartDragPayload("foundry-clipboard:") == nil)
+    }
+
+    @Test
+    func decodesClipboardPasteWithItsPlacement() {
+        let containerID = UUID()
+        let siteID = UUID()
+        let paste = CanvasMessage.decode([
+            "version": 1,
+            "event": "pasteParts",
+            "clipboardOwner": siteID.uuidString,
+            "placement": ["kind": "inside", "targetID": containerID.uuidString, "slotID": "content"]
+        ])
+
+        #expect(paste?.clipboardOwner == siteID)
+        #expect(paste?.placement?.partPlacement == .insideSlot(containerID, "content"))
+    }
+
+    @Test
+    func rejectsAClipboardOwnerWithoutAPastePlacement() {
+        let siteID = UUID()
+        let containerID = UUID()
+
+        #expect(CanvasMessage.decode([
+            "version": 1,
+            "event": "pasteParts",
+            "clipboardOwner": siteID.uuidString
+        ]) == nil)
+        #expect(CanvasMessage.decode([
+            "version": 1,
+            "event": "insertPart",
+            "partType": "foundry.content.button",
+            "clipboardOwner": siteID.uuidString,
+            "placement": ["kind": "inside", "targetID": containerID.uuidString]
+        ]) == nil)
+    }
+
     @Test @MainActor
     func canvasRendersExplicitDropZonesForEmptyTargets() {
         let emptyPage = Page(title: "Empty", slug: "empty", parts: [])
@@ -127,6 +171,8 @@ struct CanvasDragDropTests {
         #expect(script.contains("data-foundry-adjacent-target"))
         #expect(script.contains("foundry-image-asset:"))
         #expect(script.contains("insertImagePart"))
+        #expect(script.contains("foundry-clipboard:"))
+        #expect(script.contains("message.clipboardOwner"))
         #expect(script.contains("const insertionFlow = element =>"))
         #expect(script.contains("style.flexDirection === 'row-reverse'"))
         #expect(script.contains("style.gridTemplateColumns"))
@@ -177,6 +223,47 @@ struct CanvasInsertionEditingTests {
         #expect(updated.parts[0].children.node(withID: insideID) != nil)
         #expect(updated.parts[0].children.node(withID: afterID) != nil)
         #expect(updated.parts.last?.id == rootID)
+    }
+
+    @Test
+    func pastingIntoADropZoneSlotKeepsThePartsInThatSlot() throws {
+        let manifest = try JSONDecoder().decode(PartPackageManifest.self, from: Data("""
+        {"minimumAPIVersion":1,"id":"test.clipboard.\(UUID().uuidString.lowercased())","title":"Clipboard",
+         "version":"1.0.0","group":"Layout","description":"Test",
+         "inspector":[{"type":"number","id":"width","responsive":true,"defaults":{"xs":100}}],
+         "templates":{"html":"part.html"}}
+        """.utf8))
+        let package = LoadedPartPackage(
+            manifest: manifest,
+            rootURL: URL(fileURLWithPath: "/tmp/clipboard-fixture"),
+            htmlTemplate: "<section {{ part.attributes }}>{{ dropZone(\"content\") }}</section>",
+            css: ":instance { width: {{ control.width }}px; }", pageCSS: "", siteCSS: "", placedHTML: [],
+            instanceJavaScript: "", pageJavaScript: "", instancePHP: "", pagePHP: "", editorCSS: "",
+            updateSourceURL: nil, imageMetadata: [:]
+        )
+        PartRegistry.register(package)
+        defer { PartRegistry.unregisterPackage(identifier: package.manifest.identifier) }
+        let container = PartNode.make(PartType(rawValue: package.manifest.identifier))
+        let site = Site(name: "Clipboard", pages: [Page(title: "Home", slug: "index", parts: [container])])
+        let document = FoundryDocument(site: site)
+        let editor = ProjectEditor(document: document, undoManager: nil)
+        let slotID = package.dropZoneSlotID(for: "content")
+
+        let pasted = editor.pasteParts(
+            [PartNode.make(.paragraph), PartNode.make(.button)],
+            on: site.pages[0].id,
+            placement: .insideSlot(container.id, slotID)
+        )
+        let children = try #require(document.site.pages[0].parts.node(withID: container.id)).children
+
+        #expect(pasted.count == 2)
+        #expect(children.map(\.id) == pasted)
+        #expect(children.map(\.slotID) == [slotID, slotID])
+        #expect(editor.pasteParts(
+            [PartNode.make(.paragraph)],
+            on: site.pages[0].id,
+            placement: .insideSlot(container.id, "no-such-slot")
+        ).isEmpty)
     }
 
     @Test

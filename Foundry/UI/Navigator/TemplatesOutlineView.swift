@@ -568,7 +568,7 @@ struct TemplatesOutlineView: NSViewRepresentable {
             switch payload {
             case .node(let id): return [id]
             case .nodes(let ids): return ids
-            case .library, .reusable, .global: return []
+            case .library, .reusable, .global, .clipboard: return []
             }
         }
 
