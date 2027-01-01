@@ -575,10 +575,73 @@ struct CanvasJavaScriptTests {
         }
     }
 
+    /// A template edit is a document replace where the part's own markup changed - and the reader's selection is
+    /// not part of the document, so it has to survive it. This is the case a developer meets on every save while
+    /// working on a pack: change a template, switch back, and the part you were editing is still the part you want.
+    @Test(.timeLimit(.minutes(1)))
+    func replacingTheDocumentKeepsTheSelection() async throws {
+        let id = UUID().uuidString
+        let configuration = WKWebViewConfiguration()
+        configuration.defaultWebpagePreferences.allowsContentJavaScript = false
+        configuration.userContentController.addUserScript(.init(
+            source: WebCanvasView.Coordinator.interactionScript,
+            injectionTime: .atDocumentEnd,
+            forMainFrameOnly: true,
+            in: .defaultClient
+        ))
+        let webView = WKWebView(frame: .zero, configuration: configuration)
+        defer { webView.stopLoading() }
+        webView.loadHTMLString(partPage(id: id, text: "Example"), baseURL: nil)
+
+        var ready = false
+        for _ in 0..<200 {
+            ready = (try? await webView.callAsyncJavaScript(
+                "return document.readyState === 'complete' && typeof window.foundryReplaceDocument === 'function'",
+                arguments: [:], in: nil, contentWorld: .defaultClient
+            )) as? Bool == true
+            if ready { break }
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        try #require(ready, "The real canvas interaction script must be installed")
+
+        // the chrome the selection draws: one `selection` box per selected part
+        let selected = try await webView.callAsyncJavaScript(
+            """
+            window.foundrySetSelection([partID], {}, false);
+            const host = document.querySelector('[data-foundry-editor-chrome="host"]');
+            return !!host && host.shadowRoot.querySelectorAll('[data-foundry-editor-chrome="selection"]').length === 1;
+            """,
+            arguments: ["partID": id], in: nil, contentWorld: .defaultClient
+        )
+        #expect(selected as? Bool == true, "a selection must draw its chrome before anything is replaced")
+
+        // the new document carries the edit: same part, different markup
+        let kept = try await webView.callAsyncJavaScript(
+            """
+            const replaced = window.foundryReplaceDocument(html, 2);
+            const host = document.querySelector('[data-foundry-editor-chrome="host"]');
+            const part = document.querySelector('[data-foundry-id="' + partID + '"]');
+            return replaced === true
+              && !!part && part.textContent === 'Changed'
+              && host.shadowRoot.querySelectorAll('[data-foundry-editor-chrome="selection"]').length === 1;
+            """,
+            arguments: ["html": partPage(id: id, text: "Changed"), "partID": id],
+            in: nil, contentWorld: .defaultClient
+        )
+        #expect(kept as? Bool == true, "a replaced document must keep the selection it had")
+    }
+
     private func page(colour: String) -> String {
         """
         <!doctype html><html><head><style id="framework">:root { --bs-accent-base: \(colour); }</style></head>
         <body><div data-foundry-id="test-part">Example</div></body></html>
+        """
+    }
+
+    private func partPage(id: String, text: String) -> String {
+        """
+        <!doctype html><html><head><style id="framework">:root { --bs-accent-base: #123456; }</style></head>
+        <body><div data-foundry-id="\(id)" data-foundry-name="Example">\(text)</div></body></html>
         """
     }
 }

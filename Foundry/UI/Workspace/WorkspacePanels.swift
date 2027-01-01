@@ -190,6 +190,8 @@ struct PartLibraryPanel: View {
     @Binding var selectedType: PartType?
     let addToPageEnd: (PartType) -> Void
     @State private var catalog = PartPackageCatalog.shared
+    // whether a first type has been picked for this panel - see PartLibraryCatalogSelection
+    @State private var hasChosenInitialType = false
     @AppStorage(AppPreferenceKey.partLibrarySource)
     private var partSource = PartLibrarySource.parts
     @AppStorage(AppPreferenceKey.showsDeveloperPanel)
@@ -303,10 +305,14 @@ struct PartLibraryPanel: View {
 
         }
         .onChange(of: catalog.revision, initial: true) {
-            if let selectedType, availableTypes.contains(selectedType) {
-                return
-            }
-            selectedType = availableTypes.first
+            // a package reload must not choose anything: see PartLibraryCatalogSelection
+            let outcome = PartLibraryCatalogSelection.afterCatalogChange(
+                selected: selectedType,
+                available: availableTypes,
+                hasChosenInitial: hasChosenInitialType
+            )
+            hasChosenInitialType = outcome.hasChosenInitial
+            if outcome.selection != selectedType { selectedType = outcome.selection }
         }
         .onChange(of: partSource) {
             selectedType = availableTypes.first
