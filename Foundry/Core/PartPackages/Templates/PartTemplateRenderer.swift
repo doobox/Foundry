@@ -202,12 +202,17 @@ nonisolated enum PartTemplateRenderer {
             maximums: loopMaximums,
             environment: context.environment
         ).template) ?? template
-        var result = renderControlledImageElements(in: expanded, context: context)
-        result = renderControlledVideoElements(in: result, context: context)
-        result = renderText(in: result, context: context)
+        var result = renderText(in: expanded, context: context)
         result = renderImage(in: result, context: context)
         result = renderVideo(in: result, context: context)
+        // Conditions settle before the media elements are assembled, so a part
+        // can pick the source of its element with them: the branch that renders
+        // is assembled, the branches that do not are already gone. An element
+        // whose chosen source is empty still becomes the editor's drop well, or
+        // disappears where no editor markup is written.
         result = renderConditions(in: result, context: context)
+        result = renderControlledImageElements(in: result, context: context)
+        result = renderControlledVideoElements(in: result, context: context)
         let matches = templateExpression.matches(in: result, range: NSRange(result.startIndex..., in: result)).reversed()
         for match in matches {
             guard let wholeRange = Range(match.range(at: 0), in: result),

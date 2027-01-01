@@ -284,4 +284,34 @@ struct PartTemplateTests {
 
         #expect(rendered == "https://example.com|https://example.com/about/|..|../assets|files/badge.svg|../assets/shared/icons/star.svg")
     }
+
+    @Test
+    func aConditionalSourceIsAssembledForTheBranchThatRenders() {
+        let template = "<img class=\"{{ part.class }}\" {{ part.attributes }} src=\"{{ if control.type == \"stock\" }}{{ control.url | encodeURL }}{{ else }}{{ control.source }}{{ endif }}\" alt=\"\">"
+        let url = "https://picsum.photos/1920/1080?random=1"
+        func render(_ properties: [String: PartPackageValue], editor: Bool) -> String {
+            PartTemplateRenderer.render(template, context: PartTemplateContext(
+                instanceID: UUID(),
+                packageIdentifier: "com.example.image",
+                properties: properties,
+                slots: [:],
+                partClass: "c-instance",
+                partAttributes: "data-editor=\"true\"",
+                enablesEditorMarkup: editor,
+                loopMaximums: [:]
+            ))
+        }
+
+        // The picked image is still an image control: an empty value is the editor's drop well there,
+        // and disappears where no editor markup is written.
+        #expect(render(["type": .string("image"), "source": .string("")], editor: true).contains("data-foundry-image-drop-zone"))
+        #expect(render(["type": .string("image"), "source": .string("")], editor: false).contains("<img") == false)
+        #expect(render(["type": .string("image"), "source": .string("assets/hero.png")], editor: false).contains("src=\"assets/hero.png\""))
+
+        // A branch that names its own source keeps the element the part wrote, empty image control and all:
+        // an expression only reads as an image control when it is the bare control reference.
+        let stock = render(["type": .string("stock"), "url": .string(url), "source": .string("")], editor: false)
+        #expect(stock.contains("src=\"\(url)\""))
+        #expect(render(["type": .string("stock"), "url": .string(url), "source": .string("")], editor: true).contains("data-foundry-image-drop-zone") == false)
+    }
 }
